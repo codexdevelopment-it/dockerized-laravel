@@ -183,7 +183,7 @@ prompt_inputs() {
     suggested="$(echo "$CONTAINER_BASE_NAME" | tr '.-' '__')"
     read -r -p "$(echo -e "${BLUE}Database name${NC} [${suggested}]: ")" answer
     DB_NAME="${answer:-$suggested}"
-    choose DB_DRIVER "Database?" 1 "mariadb   (MariaDB 11.4 LTS)" "postgres  (PostgreSQL 16)" "pgvector  (PostgreSQL + pgvector)"
+    choose DB_DRIVER "Database?" 1 "mariadb   (MariaDB 11.8 LTS)" "postgres  (PostgreSQL 18)" "pgvector  (PostgreSQL + pgvector)"
     choose SERVER "Server?" 1 "artisan   (php artisan serve, simplest for dev)" "octane    (FrankenPHP, needs laravel/octane)" "nginx     (nginx + php-fpm)" "caddy     (caddy + php-fpm, automatic HTTPS)" "fpm       (php-fpm only)"
 }
 

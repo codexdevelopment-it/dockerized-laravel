@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Changed
+
+- Versions: PHP 8.5.13, Composer 2.11.4, php-extension-installer 2.13.4, FrankenPHP 1.14.1, Node 26 LTS
+  (was 24), Mailpit v1.35, Meilisearch v1.60 (index format is version-locked: dump/import, or pin
+  `MEILISEARCH_VERSION=v1.54`), Gotenberg 9 (was 8: check the API of your PDF calls, or pin
+  `GOTENBERG_VERSION=8`).
+- Database defaults: MariaDB 11.8 LTS (was 11.4), PostgreSQL 18.7 (was 16.15), pgvector 0.8.7-pg18
+  (was pg17). Data dirs are major-locked: **existing projects must pin their current version**
+  (`MARIADB_VERSION=11.4`, `POSTGRES_VERSION=16.15`, `PGVECTOR_VERSION=0.8.7-pg17`) before
+  `dock update`, or upgrade deliberately (MariaDB runs `mariadb-upgrade`; PostgreSQL needs dump/restore).
+- PostgreSQL/pgvector set `PGDATA=/var/lib/postgresql/data`: images 18+ moved the default data dir and
+  refuse to start with a bind mount on the old path otherwise.
+- Every container runs with `security_opt: no-new-privileges:true` (no privilege gain through setuid
+  binaries; dropping privileges, as supervisor and the DB entrypoints do, still works).
+- OPcache: `max_accelerated_files` 20000 (was 10000, below the file count of Laravel + Filament),
+  `interned_strings_buffer` 32M. JIT uses the `tracing` alias in staging/production and Octane (the old
+  `1254` was already tracing; `1255` differed only in the optimisation level).
+
 ### Added
 
 - `./dock autodeploy`: continuous deployment from the host's cron. Every `AUTODEPLOY_INTERVAL` minutes

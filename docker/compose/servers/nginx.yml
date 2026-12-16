@@ -11,6 +11,7 @@ services:
     container_name: '${CONTAINER_NAME}-nginx'
     image: 'nginx:${NGINX_VERSION:-stable-alpine}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     ports:
       - '${DOCK_APP_BIND:-}${APP_PORT:-8000}:80'
     volumes:

@@ -7,8 +7,9 @@
 services:
   mariadb:
     container_name: '${CONTAINER_NAME}-db'
-    image: 'mariadb:${MARIADB_VERSION:-11.4}'
+    image: 'mariadb:${MARIADB_VERSION:-11.8}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     environment:
       MARIADB_ROOT_PASSWORD: '${DB_ROOT_PASSWORD:-${DB_PASSWORD}}'
       MARIADB_DATABASE: '${DB_DATABASE}'

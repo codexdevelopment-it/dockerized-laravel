@@ -5,8 +5,9 @@
 services:
   gotenberg:
     container_name: '${CONTAINER_NAME}-gotenberg'
-    image: 'gotenberg/gotenberg:${GOTENBERG_VERSION:-8}'
+    image: 'gotenberg/gotenberg:${GOTENBERG_VERSION:-9}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     ports:
       - '${SERVICES_BIND:-127.0.0.1}:${GOTENBERG_PORT:-3000}:3000'
     networks:

@@ -8,6 +8,7 @@ services:
     container_name: '${CONTAINER_NAME}-redis'
     image: 'redis:${REDIS_VERSION:-8-alpine}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     volumes:
       - redis-data:/data
     networks:

@@ -20,8 +20,8 @@
 # Versions are build args, overridable from .env (PHP_VERSION, NODE_VERSION, ...).
 # =============================================================================
 
-ARG PHP_VERSION=8.5.12
-ARG NODE_VERSION=24
+ARG PHP_VERSION=8.5.13
+ARG NODE_VERSION=26
 ARG DEBIAN_RELEASE=trixie
 # PHP image everything builds on. dock passes php:<PHP_VERSION>-fpm-trixie, or
 # for SERVER=octane dunglas/frankenphp:<FRANKENPHP_VERSION>-php<PHP_VERSION>-trixie
@@ -31,8 +31,8 @@ ARG PHP_BASE_IMAGE=php:${PHP_VERSION}-fpm-${DEBIAN_RELEASE}
 # Exact versions, not floating tags: when a tag moves (php-extension-installer
 # releases several times a week), every stage after the COPY is rebuilt,
 # including the extension compile in `base` (minutes).
-ARG PHP_EXT_INSTALLER_VERSION=2.12.3
-ARG COMPOSER_VERSION=2.10.3
+ARG PHP_EXT_INSTALLER_VERSION=2.13.4
+ARG COMPOSER_VERSION=2.11.4
 
 FROM node:${NODE_VERSION}-${DEBIAN_RELEASE}-slim AS node
 FROM composer:${COMPOSER_VERSION} AS composer

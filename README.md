@@ -4,9 +4,9 @@ Drop-in Docker toolkit for Laravel. One installer adds a `./dock` CLI, a modular
 production-ready images to any Laravel project — new or existing. Nothing but Docker is needed on the host,
 and the same `./dock deploy` command ships it to a server.
 
-- **PHP 8.5** (configurable), Composer 2, Node 24 LTS, supervisor-managed workers and scheduler
-- Servers: `artisan`, `octane` (FrankenPHP 1.13), `nginx`, `caddy` (automatic HTTPS), `fpm`
-- Databases: MariaDB 11.4 LTS, PostgreSQL 16, PostgreSQL + pgvector — pinned versions
+- **PHP 8.5** (configurable), Composer 2, Node 26 LTS, supervisor-managed workers and scheduler
+- Servers: `artisan`, `octane` (FrankenPHP 1.14), `nginx`, `caddy` (automatic HTTPS), `fpm`
+- Databases: MariaDB 11.8 LTS, PostgreSQL 18, PostgreSQL + pgvector — pinned versions
 - Optional services: Redis 8, Mailpit, Meilisearch, phpMyAdmin, Soketi, Gotenberg
 - One-command, idempotent deploys with preview, confirmation, optional DB backup
 - Secure defaults: non-root app user, auxiliary ports bound to `127.0.0.1`, log rotation
@@ -134,7 +134,7 @@ Everything lives in `.env`. Docker-related keys:
 | `PUBLISH_REDIS_PORT` | `true` (local), `false` (staging/production) | Same for Redis |
 | `MAILPIT_UI_PORT`, `MEILISEARCH_PORT`, `PHPMYADMIN_PORT`, `SOKETI_PORT`, `GOTENBERG_PORT` | defaults | Host-side ports |
 | `PHP_VERSION` | `8.5` | PHP minor version of the image |
-| `NODE_VERSION` | `24` | Node major (local image + asset build) |
+| `NODE_VERSION` | `26` | Node major (local image + asset build) |
 | `PHP_EXTENSIONS` | — | Extra extensions, e.g. `"imagick soap"` ([list](https://github.com/mlocati/docker-php-extension-installer#supported-php-extensions)) |
 | `APT_PACKAGES` | — | Extra Debian packages in the app image, e.g. `"ffmpeg poppler-utils"` |
 
@@ -142,8 +142,8 @@ For anything else the image needs, edit the build hooks in `docker/config/build/
 of `docker/config`): `runtime.sh` runs as root in every app image before the code is copied (a Python
 venv, a binary download, ...), `release.sh` runs in staging/production images with the code in place
 (e.g. baking model weights). Files next to them are available at `/dock-build` during the build.
-| `FRANKENPHP_VERSION` | `1.13.0` | FrankenPHP image (`dunglas/frankenphp:<version>-php<PHP_VERSION>-trixie`) for `SERVER=octane` |
-| `MARIADB_VERSION`, `POSTGRES_VERSION`, `PGVECTOR_VERSION` | `11.4`, `16.15`, `0.8.7-pg17` | Database image tags (see [Databases](#databases)) |
+| `FRANKENPHP_VERSION` | `1.14.1` | FrankenPHP image (`dunglas/frankenphp:<version>-php<PHP_VERSION>-trixie`) for `SERVER=octane` |
+| `MARIADB_VERSION`, `POSTGRES_VERSION`, `PGVECTOR_VERSION` | `11.8`, `18.7`, `0.8.7-pg18` | Database image tags (see [Databases](#databases)) |
 | `NGINX_VERSION`, `CADDY_VERSION` | `stable-alpine`, `2-alpine` | Web server image tags |
 | `REDIS_VERSION`, `MAILPIT_VERSION`, `MEILISEARCH_VERSION`, `PHPMYADMIN_VERSION`, `SOKETI_VERSION`, `GOTENBERG_VERSION` | see [Services](#services) | Service image tags |
 | `APP_MEMORY_LIMIT`, `DB_MEMORY_LIMIT` | `1G` | Container memory limits in production |
@@ -174,9 +174,9 @@ extensions. Other servers use `php:<PHP_VERSION>-fpm`; switching `SERVER` rebuil
 
 | `DB_DRIVER` | Image | `.env` |
 |---|---|---|
-| `mariadb` | `mariadb:11.4` | `DB_CONNECTION=mysql`, `DB_HOST=mariadb`, `DB_PORT=3306` |
-| `postgres` | `postgres:16.15-alpine` | `DB_CONNECTION=pgsql`, `DB_HOST=postgres`, `DB_PORT=5432` |
-| `pgvector` | `pgvector/pgvector:0.8.7-pg17` | as `postgres`; `vector` extension created on a fresh data dir |
+| `mariadb` | `mariadb:11.8` | `DB_CONNECTION=mysql`, `DB_HOST=mariadb`, `DB_PORT=3306` |
+| `postgres` | `postgres:18.7-alpine` | `DB_CONNECTION=pgsql`, `DB_HOST=postgres`, `DB_PORT=5432` |
+| `pgvector` | `pgvector/pgvector:0.8.7-pg18` | as `postgres`; `vector` extension created on a fresh data dir |
 
 The DB runs as `<CONTAINER_NAME>-db`; data is bind-mounted from `DB_MOUNT_PATH`. Local publishes
 the port on `127.0.0.1:FORWARD_DB_PORT` for desktop clients; staging and production publish nothing. Set
@@ -192,11 +192,11 @@ rebuild never silently changes the major that owns the data dir. Same-major bump
 | Service | Image | Host port (on `SERVICES_BIND`) | From the app |
 |---|---|---|---|
 | `redis` | `redis:8-alpine` | `FORWARD_REDIS_PORT` 6379 (local only, or `PUBLISH_REDIS_PORT=true`) | `redis:6379` |
-| `mailpit` | `axllent/mailpit:v1.31` | UI 8025, SMTP 1025 | `mailpit:1025` |
-| `meilisearch` | `getmeili/meilisearch:v1.54` | 7700 | `http://meilisearch:7700` |
+| `mailpit` | `axllent/mailpit:v1.35` | UI 8025, SMTP 1025 | `mailpit:1025` |
+| `meilisearch` | `getmeili/meilisearch:v1.60` | 7700 | `http://meilisearch:7700` |
 | `phpmyadmin` | `phpmyadmin:5.2` | 8080 | MariaDB only |
 | `soketi` | `quay.io/soketi/soketi` | 6001 (public, `SOKETI_BIND`) | `soketi:6001` |
-| `gotenberg` | `gotenberg/gotenberg:8` | 3000 | `http://gotenberg:3000` |
+| `gotenberg` | `gotenberg/gotenberg:9` | 3000 | `http://gotenberg:3000` |
 
 Each image tag is pinned and overridable from `.env` (`REDIS_VERSION`, `MAILPIT_VERSION`,
 `MEILISEARCH_VERSION`, `PHPMYADMIN_VERSION`, `SOKETI_VERSION`, `GOTENBERG_VERSION`); the template lists

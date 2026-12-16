@@ -7,12 +7,16 @@
 services:
   postgres:
     container_name: '${CONTAINER_NAME}-db'
-    image: 'postgres:${POSTGRES_VERSION:-16.15}-alpine'
+    image: 'postgres:${POSTGRES_VERSION:-18.7}-alpine'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     environment:
       POSTGRES_DB: '${DB_DATABASE}'
       POSTGRES_USER: '${DB_USERNAME}'
       POSTGRES_PASSWORD: '${DB_PASSWORD}'
+      # Images 18+ default to /var/lib/postgresql/<major>/docker; keep the
+      # classic path so DB_MOUNT_PATH works the same on every major.
+      PGDATA: '/var/lib/postgresql/data'
       TZ: '${APP_TIMEZONE:-UTC}'
     volumes:
       - '${DB_MOUNT_PATH}:/var/lib/postgresql/data'

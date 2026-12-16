@@ -8,8 +8,9 @@
 services:
   meilisearch:
     container_name: '${CONTAINER_NAME}-meilisearch'
-    image: 'getmeili/meilisearch:${MEILISEARCH_VERSION:-v1.54}'
+    image: 'getmeili/meilisearch:${MEILISEARCH_VERSION:-v1.60}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     ports:
       - '${SERVICES_BIND:-127.0.0.1}:${MEILISEARCH_PORT:-7700}:7700'
     environment:

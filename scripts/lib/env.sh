@@ -144,10 +144,10 @@ prepare_compose_env() {
     # an image without FrankenPHP.
     if [[ "${SERVER:-artisan}" == "octane" ]]; then
         DOCK_WITH_FRANKENPHP=1 DOCK_IMAGE_SUFFIX="-octane"
-        DOCK_PHP_BASE_IMAGE="dunglas/frankenphp:${FRANKENPHP_VERSION:-1.13.0}-php${PHP_VERSION:-8.5.12}-trixie"
+        DOCK_PHP_BASE_IMAGE="dunglas/frankenphp:${FRANKENPHP_VERSION:-1.14.1}-php${PHP_VERSION:-8.5.13}-trixie"
     else
         DOCK_WITH_FRANKENPHP=0 DOCK_IMAGE_SUFFIX=""
-        DOCK_PHP_BASE_IMAGE="php:${PHP_VERSION:-8.5.12}-fpm-trixie"
+        DOCK_PHP_BASE_IMAGE="php:${PHP_VERSION:-8.5.13}-fpm-trixie"
     fi
 
     # "127.0.0.1:" prefix for the app's host port when APP_BIND is set (e.g.

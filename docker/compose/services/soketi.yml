@@ -8,6 +8,7 @@ services:
     container_name: '${CONTAINER_NAME}-soketi'
     image: 'quay.io/soketi/soketi:${SOKETI_VERSION:-latest-16-alpine}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     ports:
       - '${SOKETI_BIND:-0.0.0.0}:${SOKETI_PORT:-6001}:6001'
     environment:

@@ -11,6 +11,7 @@ services:
     container_name: '${CONTAINER_NAME}-caddy'
     image: 'caddy:${CADDY_VERSION:-2-alpine}'
     restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
     ports:
       - '${HTTP_PORT:-80}:80'
       - '${HTTPS_PORT:-443}:443'
