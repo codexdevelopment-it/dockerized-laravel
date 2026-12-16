@@ -127,8 +127,8 @@ trap cleanup EXIT
 # Validation and prompts
 # -----------------------------------------------------------------------------
 validate_container_name() {
-    if [[ ! "$1" =~ ^[a-z0-9][a-z0-9_.-]+$ ]]; then
-        print_error "Container name: 2+ chars, lowercase letters, digits, '-', '_', '.'"
+    if [[ ! "$1" =~ ^[a-z0-9][a-z0-9_-]+$ ]]; then
+        print_error "Container name: 2+ chars, lowercase letters, digits, '-', '_' (no dots: Compose project names refuse them)"
         return 1
     fi
 }

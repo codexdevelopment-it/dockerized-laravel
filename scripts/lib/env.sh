@@ -179,8 +179,8 @@ validate_full_env() {
     if [[ "${CONTAINER_NAME:-}" == *"{{"* ]]; then
         print_error "CONTAINER_NAME still holds the installer placeholder: ${CONTAINER_NAME}"
         errors=$((errors + 1))
-    elif [[ -n "${CONTAINER_NAME:-}" && ! "$CONTAINER_NAME" =~ ^[a-z0-9][a-z0-9_.-]+$ ]]; then
-        print_error "CONTAINER_NAME must be 2+ chars, lowercase letters, digits, '-', '_' or '.'"
+    elif [[ -n "${CONTAINER_NAME:-}" && ! "$CONTAINER_NAME" =~ ^[a-z0-9][a-z0-9_-]+$ ]]; then
+        print_error "CONTAINER_NAME must be 2+ chars, lowercase letters, digits, '-' or '_' (Compose project names refuse dots)"
         errors=$((errors + 1))
     fi
     if ! _in_list "${APP_ENV:-local}" "$VALID_ENVS"; then

@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Container names no longer accept dots: Compose project names (`-p CONTAINER_NAME`) refuse them, so
+  `./dock start` failed after a clean install.
 - Versions: PHP 8.5.13, Composer 2.11.4, php-extension-installer 2.13.4, FrankenPHP 1.14.1, Node 26 LTS
   (was 24), Mailpit v1.35, Meilisearch v1.60 (index format is version-locked: dump/import, or pin
   `MEILISEARCH_VERSION=v1.54`), Gotenberg 9 (was 8: check the API of your PDF calls, or pin
