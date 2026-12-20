@@ -30,6 +30,8 @@ scripts/lib/
                          Uses dock's dock_state_dir / deploy_lock / DOCK_BIN.
   watchdog.sh            ./dock watchdog: key, port, Tailscale address, image; adds compose/watchdog.yml.
                          Uses dock's dock_state_dir / env_path / short_path / cmd_logs.
+  composer-fix.sh        ./dock composer-fix: composer.lock without known vulnerabilities, pushed to a new branch.
+                         Uses dock's require_env / deploy_lock / print_done_box.
 scripts/dev/             toolkit-only dev tools (not copied into projects)
 fleet/                   Go module, never copied into projects: cmd/watchdog (agent, one per stack),
                          cmd/panel (web UI, SQLite), internal/. Images released by `fleet-v*` tags. See fleet/README.md
@@ -94,6 +96,9 @@ docker/
   100.64.0.0/10, checked in both `watchdog.sh` and Go (`CheckBind`); never add `ports:`. The API has a closed
   list of actions (`resolve` in `jobs.go`), no free-form commands; jobs run through `systemd-run` so they survive the
   watchdog being recreated. `watchdog_ensure` never fails the command, and `build_compose_args` never writes.
+- `composer-fix` works in a git worktree in `.git/dock/composer-fix`, never in the checkout, and never pushes to `BRANCH`.
+  Composer runs with `--no-scripts --no-plugins` and without `.env`; the test build uses another `CONTAINER_NAME`,
+  so it can't replace the image in use.
 - MCP (`fleet/internal/panel/mcp.go`): agents use panel tokens, never watchdog keys; read-only tokens get a server
   without `run_action`. `agentActions` leaves `host-reboot` out on purpose.
 - `*_VERSION` keys accepted by `patch --set` are listed in `PATCH_VERSION_KEYS` (dock) and `versionKeys`

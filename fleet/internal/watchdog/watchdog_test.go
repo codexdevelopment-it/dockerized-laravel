@@ -260,6 +260,10 @@ Conf libssl3t64 (3.5.1-1+deb13u1 Debian-Security:13/stable-security [amd64])
 			t.Errorf("audit %s: %v %v", in, got, err)
 		}
 	}
+	u := composerUpdate("a/b", []advisory{{Title: "Z", Severity: "low"}, {Title: "Y", CVE: "CVE-1", Severity: "high"}, {Title: "X"}})
+	if u.Title != "a/b: 3 advisories, worst high" || u.Detail != "CVE-1 Y; Z; X" {
+		t.Errorf("%+v", u)
+	}
 	for _, c := range [][3]string{
 		{"php", "PHP 8.5.13 (fpm-fcgi) (built: ...)\nCopyright", "8.5.13"},
 		{"mariadb", "mariadbd  Ver 11.8.3-MariaDB-ubu2404 for debian-linux-gnu on x86_64", "11.8.3"},
@@ -316,6 +320,7 @@ func TestResolve(t *testing.T) {
 		{Action: "set-version", Key: "DB_PASSWORD", Value: "1"}, {Action: "set-version", Key: "PHP_VERSION", Value: "8.5 ; id"},
 		{Action: "set-version", Key: "PHP_VERSION", Value: "$(id)"}, {Action: "set-version", Key: "PHP_VERSION", Value: "-y"},
 		{Action: "set-version", Key: "PHP_VERSION", Value: "8.5\n"}, {Action: "set-version", Key: "PHP_VERSION", Value: "a/b"},
+		{Action: "composer-fix"},                                                 // not in this project's dock
 		{Action: "host-upgrade"}, {Action: "host-reboot", Confirm: s.hostname()}, // direct mode
 	} {
 		if _, _, err := s.resolve(r); !errors.Is(err, errBadJob) {
@@ -327,6 +332,14 @@ func TestResolve(t *testing.T) {
 		t.Errorf("%v %v %v", argv, root, err)
 	}
 	s.exec = hostActionsExec{directExec{}}
+	os.MkdirAll(s.cfg.ProjectRoot+"/scripts/lib", 0o755)
+	os.WriteFile(s.cfg.ProjectRoot+"/scripts/lib/composer-fix.sh", []byte("#\n"), 0o600)
+	if argv, root, err := s.resolve(api.JobRequest{Action: "composer-fix"}); err != nil || root || !slices.Equal(argv[len(argv)-2:], []string{"composer-fix", "-y"}) {
+		t.Errorf("composer-fix: %v %v %v", argv, root, err)
+	}
+	if !slices.Contains(s.info().Capabilities, api.ActionComposerFix) {
+		t.Error("composer-fix missing from the capabilities")
+	}
 	if _, _, err := s.resolve(api.JobRequest{Action: "host-reboot"}); err == nil {
 		t.Error("reboot without confirmation accepted")
 	}

@@ -40,6 +40,7 @@ PHP, Composer, Node and the database live in containers, **not on the host**.
 | Off-site backups (S3) | `./dock backups` (status) · `backups list` · `backups run` · `backups restore <latest\|N>` |
 | Auto-deploy (server) | `./dock autodeploy` (status) · `autodeploy logs` |
 | Security updates (server) | `./dock patch` (images + OS packages; `--set PHP_VERSION=8.5.14` to move one version) |
+| Vulnerable Composer packages (server) | `./dock composer-fix` (pushes a branch with a new `composer.lock`, deploys nothing) |
 | Fleet panel agent (server) | `./dock watchdog` (status) · `watchdog logs` |
 | Diagnose problems | `./dock doctor` |
 | Resolved compose config | `./dock config` |

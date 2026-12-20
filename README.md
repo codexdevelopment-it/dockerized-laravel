@@ -303,6 +303,15 @@ shows the command to enable it; `AUTODEPLOY=false` in `.env` hides that hint.
 `patch` doesn't pull the app's code. PHP extensions stay cached unless the PHP image itself changed. Jumps to
 another release line (PHP 8 to 9, PostgreSQL 18 to 19, MariaDB 11.8 to 12) are refused: edit `.env` by hand.
 
+```bash
+./dock composer-fix                       # new composer.lock without known vulnerabilities, on its own branch
+```
+
+`composer-fix` copies `origin/BRANCH`, updates the vulnerable packages (everything `composer.json` allows, when they depend
+on each other), builds the image to check it and pushes `security/composer-<date>` with the list of changes. Nothing is
+deployed: try the branch in staging, merge it, then deploy. The server needs a token or deploy key that can push:
+limit it to this repository and protect `BRANCH`, so that the server can't change what it deploys.
+
 With several servers, the **fleet panel** shows versions and pending updates of every stack and runs
 deploy, patch, restart and host upgrades from the browser. It is in [`fleet/`](fleet/README.md) and is not copied
 into projects. Each production stack exposes a small **watchdog** container to it:

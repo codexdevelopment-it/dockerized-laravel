@@ -1,6 +1,7 @@
 package watchdog
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -357,13 +358,42 @@ func parseComposerAudit(out string) ([]api.Update, error) {
 				list = append(list, a)
 			}
 		}
-		for _, a := range list {
-			items = append(items, api.Update{Kind: api.KindComposer, Severity: api.SevSecurity, Service: "app",
-				Title:  strings.TrimSpace(pkg + ": " + a.Title),
-				Detail: strings.TrimSpace(a.CVE + " " + a.Severity + " (" + a.AffectedVersions + "). Fix it in the app's code: composer update " + pkg)})
+		if len(list) > 0 {
+			items = append(items, composerUpdate(pkg, list))
 		}
 	}
 	return items, nil
+}
+
+// composerUpdate sums up the advisories of a package: one row each would bury
+// everything else.
+func composerUpdate(pkg string, list []advisory) api.Update {
+	const show = 5
+	order := []string{"critical", "high", "medium", "low"}
+	rank := func(a advisory) int {
+		if i := slices.Index(order, a.Severity); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	slices.SortFunc(list, func(a, b advisory) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.Title, b.Title))
+	})
+	title := fmt.Sprintf("%s: %d advisories", pkg, len(list))
+	if len(list) == 1 {
+		title = pkg + ": 1 advisory"
+	}
+	if r := rank(list[0]); r < len(order) {
+		title += ", worst " + order[r]
+	}
+	var lines []string
+	for _, a := range list[:min(len(list), show)] {
+		lines = append(lines, strings.TrimSpace(a.CVE+" "+a.Title))
+	}
+	if n := len(list) - show; n > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more", n))
+	}
+	return api.Update{Kind: api.KindComposer, Severity: api.SevSecurity, Service: "app", Title: title, Detail: strings.Join(lines, "; ")}
 }
 
 var dockVersionRe = regexp.MustCompile(`(?m)^VERSION="([^"]+)"`)

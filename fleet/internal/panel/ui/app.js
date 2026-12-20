@@ -61,6 +61,7 @@ const short = (sha) => (sha || '').slice(0, 7);
 const ACTIONS = {
   deploy: { label: 'Deploy', text: 'Pull the latest commits of the branch, rebuild, migrate and restart.' },
   patch: { label: 'Patch', text: 'Pull newer builds of the images, upgrade the OS packages of the app image and restart what changed. The code is not updated.' },
+  'composer-fix': { label: 'Fix Composer', text: 'Update composer.lock to get rid of the vulnerable packages, check that the image builds and push a new branch. The running app and its branch do not change: test the new branch, merge it, then deploy.' },
   restart: { label: 'Restart', text: 'Recreate every container. The app is offline for a few seconds.' },
   'set-version': { label: 'Update', text: 'Save the new version in .env, patch and restart.' },
   'host-upgrade': { label: 'Upgrade packages', text: 'Run apt upgrade on the host. If Docker is upgraded, every container on it restarts.' },
@@ -274,17 +275,20 @@ const terminal = {
     this.el.hidden = false;
     this.el.scrollIntoView({ block: 'nearest' });
   },
-  write(text) {
+  // links: only in job logs, where dock prints them. In container logs an
+  // address can come from anyone.
+  write(text, links) {
     const p = this.pre;
     const bottom = p.scrollHeight - p.scrollTop - p.clientHeight < 40;
     // No colors; of a progress bar redrawn with \r, only the final state.
-    p.append(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[^\n]*\r(?!\n)/g, ''));
+    const clean = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[^\n]*\r(?!\n)/g, '');
+    p.append(...(links ? clean.split(/(https:\/\/[^\s"'<>]+)/).map((t, i) => (i % 2 ? h('a', { href: t, target: '_blank', rel: 'noreferrer' }, t) : t)) : [clean]));
     while (p.childNodes.length > 5000) p.firstChild.remove();
     if (bottom) p.scrollTop = p.scrollHeight;
   },
   // Reconnects by hand, resuming at the offset: a deploy can replace the
   // watchdog that is streaming its log.
-  follow(url, onEnd) {
+  follow(url, onEnd, links) {
     let offset = 0;
     const connect = () => {
       const es = new EventSource(url(offset));
@@ -293,7 +297,7 @@ const terminal = {
       es.addEventListener('log', (e) => {
         const d = JSON.parse(e.data);
         if (d.offset) offset = d.offset;
-        this.write(d.text);
+        this.write(d.text, links);
       });
       es.addEventListener('end', (e) => { es.close(); onEnd(JSON.parse(e.data)); });
       es.onerror = () => {
@@ -310,7 +314,7 @@ const terminal = {
     this.follow((offset) => `/api/servers/${s.id}/jobs/${job.id}/stream?offset=${offset}`, (j) => {
       this.state.replaceChildren(jobStatus(j));
       load();
-    });
+    }, true);
   },
   logs(s, service) {
     this.open(`${service} logs, ${s.name}`);
@@ -474,7 +478,8 @@ function appPage(id) {
         fact('dock', info.dock_version), fact('Watchdog', info.watchdog_version && `${info.watchdog_version} at ${s.url.replace('http://', '')}`)),
       h('div', { class: 'bar' }, h('h2', {}, 'Updates'),
         up && h('span', { class: 'dim' }, up.refreshing ? 'Checking now' : ['Checked ', when(up.checked_at)]),
-        h('button', { type: 'button', disabled: !s.snapshot.online || (up && up.refreshing), onclick: () => recheck([s]) }, 'Check for updates')),
+        h('button', { type: 'button', disabled: !s.snapshot.online || (up && up.refreshing), onclick: () => recheck([s]) }, 'Check for updates'),
+        list.some((u) => u.kind === 'composer') && h('button', { type: 'button', disabled: !can(s, 'composer-fix'), title: s.snapshot.online && !(info.capabilities || []).includes('composer-fix') ? 'Needs dock 3.2.0 in the project: ./dock update' : null, onclick: () => run(s, { action: 'composer-fix' }) }, 'Fix Composer')),
       updatesTable(s, list),
       up && (up.errors || []).length > 0 && h('details', {}, h('summary', { class: 'patch' }, `${up.errors.length} check(s) failed`), h('ul', {}, up.errors.map((e) => h('li', {}, e)))),
       h('h2', {}, 'Containers'),

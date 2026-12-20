@@ -122,6 +122,9 @@ func (s *Server) info() api.Info {
 	}
 	if s.exec.supported() == nil {
 		in.Capabilities = []string{api.ActionDeploy, api.ActionPatch, api.ActionRestart, api.ActionSetVersion}
+		if s.hasComposerFix() {
+			in.Capabilities = append(in.Capabilities, api.ActionComposerFix)
+		}
 		if s.exec.hostActions() {
 			in.Capabilities = append(in.Capabilities, api.ActionHostUpgrade, api.ActionHostReboot)
 		}
@@ -139,6 +142,11 @@ func (s *Server) info() api.Info {
 func (s *Server) readProject(rel string) string {
 	b, _ := os.ReadFile(s.exec.path(filepath.Join(s.cfg.ProjectRoot, rel)))
 	return strings.TrimSpace(string(b))
+}
+
+// hasComposerFix: the watchdog can be newer than the project's dock.
+func (s *Server) hasComposerFix() bool {
+	return s.readProject("scripts/lib/composer-fix.sh") != ""
 }
 
 func (s *Server) dockVersion() string {

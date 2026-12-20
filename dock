@@ -12,7 +12,7 @@
 # No `set -e`: it misfires inside functions used in AND-OR lists. Failures are
 # handled explicitly with `|| return 1`.
 
-VERSION="3.1.0"
+VERSION="3.2.0"
 DOCK_REPO="${DOCK_REPO:-Murkrow02/dockerized-laravel}"
 DOCK_BRANCH="${DOCK_BRANCH:-main}"
 
@@ -41,6 +41,7 @@ source "${SCRIPT_LIB_DIR}/cron.sh"
 source "${SCRIPT_LIB_DIR}/backups.sh"
 source "${SCRIPT_LIB_DIR}/autodeploy.sh"
 source "${SCRIPT_LIB_DIR}/watchdog.sh"
+source "${SCRIPT_LIB_DIR}/composer-fix.sh"
 
 VERBOSE=false
 QUIET=false
@@ -106,6 +107,7 @@ $(echo -e "${BOLD}OPERATIONS${NC}")
     autodeploy enable [--every N]  Cron: deploy new commits of BRANCH every N min (default 2)
     autodeploy disable|status|logs [-f]
     patch [-y] [--set KEY=VERSION] Security updates: newer images, OS packages, rebuild
+    composer-fix [-y]              Vulnerable Composer packages: new composer.lock on its own branch
     watchdog [status|info|rotate-key|logs]  Agent for the fleet panel (Tailscale only)
     doctor                         Diagnose configuration and runtime problems
     update [--check]               Update dock, scripts and compose files from upstream
@@ -199,6 +201,21 @@ dock patch [-y|--yes] [--set KEY=VERSION]
                         once the new images are there. Changing line (PHP 8 to 9,
                         PostgreSQL 18 to 19, MariaDB 11.8 to 12) is refused.
     Later deploys keep the upgraded packages (date in .git/dock/patch-stamp).
+EOF
+        ;;
+        composer-fix) cat <<'EOF'
+dock composer-fix [-y|--yes]
+    Updates composer.lock to fix packages with known vulnerabilities and pushes it
+    to a new branch, security/composer-<date>. Staging/production only. The running
+    app, the checkout and BRANCH are not changed:
+      1. copy origin/BRANCH and check that this server can push
+      2. composer audit
+      3. composer update in a container of the app image, without scripts or
+         plugins: first the vulnerable packages, then everything composer.json allows
+      4. build the app image, without starting it
+      5. commit composer.lock only, push, print the link for the merge request
+    Try the branch in staging before merging it: a successful build is not a test.
+    Needs a token or deploy key with write access; protect BRANCH from pushes.
 EOF
         ;;
         watchdog) cat <<'EOF'
@@ -1539,6 +1556,7 @@ main() {
         deploy)             cmd_deploy "${ARGS[@]}" ;;
         autodeploy)         cmd_autodeploy "${ARGS[@]}" ;;
         patch)              cmd_patch "${ARGS[@]}" ;;
+        composer-fix)       cmd_composer_fix "${ARGS[@]}" ;;
         watchdog)           cmd_watchdog "${ARGS[@]}" ;;
         doctor)             cmd_doctor "${ARGS[@]}" ;;
         update|self-update) cmd_update "${ARGS[@]}" ;;

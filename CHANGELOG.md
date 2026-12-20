@@ -39,6 +39,10 @@
 - `./dock patch [--set KEY=VERSION]`: security updates without pulling code. Pulls newer builds of the service
   images, rebuilds the app on the current base image with the Debian packages upgraded (new `SECURITY_PATCH_STAMP`
   layer, kept by later deploys), restarts what changed. `--set` moves one image within its release line.
+- `./dock composer-fix`: finds the Composer packages with known vulnerabilities, updates `composer.lock` within the
+  constraints of `composer.json`, builds the image to check it and pushes a `security/composer-<date>` branch. The running
+  app and `BRANCH` don't change. Also **Fix Composer** in the fleet panel and an action for agents. Needs write access to
+  the repository from the server. The panel now lists one row per vulnerable package.
 - `./dock autodeploy`: continuous deployment from the host's cron. Every `AUTODEPLOY_INTERVAL` minutes
   (default 2) it fetches `origin/BRANCH` and runs `./dock deploy -y` when there are new commits.
   `enable [--every N]` checks that git can fetch without a terminal (no ssh-agent, as under cron) and

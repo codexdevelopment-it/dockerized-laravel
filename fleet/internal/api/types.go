@@ -6,10 +6,12 @@ import "time"
 // Actions a watchdog can run. The list is closed on purpose: there is no
 // endpoint that takes a free-form command.
 const (
-	ActionDeploy      = "deploy"
-	ActionPatch       = "patch"
-	ActionRestart     = "restart"
-	ActionSetVersion  = "set-version"
+	ActionDeploy     = "deploy"
+	ActionPatch      = "patch"
+	ActionRestart    = "restart"
+	ActionSetVersion = "set-version"
+	// ActionComposerFix pushes a branch with a new composer.lock; the app stays.
+	ActionComposerFix = "composer-fix"
 	ActionHostUpgrade = "host-upgrade"
 	ActionHostReboot  = "host-reboot"
 )
