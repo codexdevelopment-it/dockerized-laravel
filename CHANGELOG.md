@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Caddy serves `index.html` of folders in `public/` (e.g. a Flutter build in `public/app`), which returned 404.
+  `dock update` doesn't touch existing Caddyfiles: change the line to `try_files {path} {path}/index.html /index.php?{query}`.
 - Port checks use `ss` before `lsof`: without root, `lsof` doesn't see ports held by other users' processes.
 - Container names no longer accept dots: Compose project names (`-p CONTAINER_NAME`) refuse them, so
   `./dock start` failed after a clean install.

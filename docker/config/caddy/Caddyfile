@@ -24,7 +24,7 @@
     file_server
 
     # Laravel handle all other routes via index.php internally
-    try_files {path} /index.php?{query}
+    try_files {path} {path}/index.html /index.php?{query}
 
     header {
         X-Frame-Options "SAMEORIGIN"
