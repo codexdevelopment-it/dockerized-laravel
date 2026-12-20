@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE TABLE IF NOT EXISTS audit (
 	id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, source TEXT NOT NULL,
 	action TEXT NOT NULL, server TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens (
+	id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
+	actions INTEGER NOT NULL, created INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
 `
 
 const encPrefix = "enc:v1:"
@@ -200,6 +203,63 @@ func (s *store) deleteSession(token string) error {
 func (s *store) deleteSessions() error {
 	_, err := s.db.Exec(`DELETE FROM sessions`)
 	return err
+}
+
+// agentToken lets an AI agent use /mcp. Stored hashed, like sessions.
+type agentToken struct {
+	ID      int64      `json:"id"`
+	Name    string     `json:"name"`
+	Actions bool       `json:"actions"`
+	Created time.Time  `json:"created"`
+	UsedAt  *time.Time `json:"used_at,omitempty"`
+}
+
+func (s *store) addToken(name, token string, actions bool) error {
+	_, err := s.db.Exec(`INSERT INTO tokens (name, hash, actions, created) VALUES (?, ?, ?, ?)`,
+		name, hashToken(token), actions, time.Now().Unix())
+	return err
+}
+
+// useToken finds a token and records when it was used.
+func (s *store) useToken(token string) (agentToken, error) {
+	var t agentToken
+	err := s.db.QueryRow(`UPDATE tokens SET used = ? WHERE hash = ? RETURNING id, name, actions`,
+		time.Now().Unix(), hashToken(token)).Scan(&t.ID, &t.Name, &t.Actions)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, errNotFound
+	}
+	return t, err
+}
+
+func (s *store) deleteToken(id int64) (name string, err error) {
+	err = s.db.QueryRow(`DELETE FROM tokens WHERE id = ? RETURNING name`, id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errNotFound
+	}
+	return name, err
+}
+
+func (s *store) tokens() ([]agentToken, error) {
+	rows, err := s.db.Query(`SELECT id, name, actions, created, used FROM tokens ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []agentToken{}
+	for rows.Next() {
+		var t agentToken
+		var created, used int64
+		if err := rows.Scan(&t.ID, &t.Name, &t.Actions, &created, &used); err != nil {
+			return nil, err
+		}
+		t.Created = time.Unix(created, 0).UTC()
+		if used > 0 {
+			u := time.Unix(used, 0).UTC()
+			t.UsedAt = &u
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 func (s *store) servers() ([]server, error) {

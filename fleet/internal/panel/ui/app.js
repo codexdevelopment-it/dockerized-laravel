@@ -162,13 +162,15 @@ function route() {
   if ($('top').hidden) return;
   const [, page, id] = location.hash.split('/');
   for (const a of document.querySelectorAll('nav a')) {
-    if ((page === 'activity') === (a.hash === '#/activity')) a.setAttribute('aria-current', 'page');
+    const own = ['activity', 'agents'].includes(page) ? `#/${page}` : '#/';
+    if (a.hash === own) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   refresh = null;
   if (page === 'app') appPage(Number(id));
   else if (page === 'host') hostPage(decodeURIComponent(id));
   else if (page === 'activity') activityPage();
+  else if (page === 'agents') agentsPage();
   else fleetPage();
 }
 
@@ -177,13 +179,15 @@ function route() {
 function ask({ title, text, confirm, danger, fields = [], extra = [] }) {
   return new Promise((resolve) => {
     const d = $('dialog');
+    let answer = null;
     const ok = h('button', { type: 'submit', class: danger ? 'danger' : 'main' }, confirm);
     const form = h('form', {
-      onsubmit: (e) => { e.preventDefault(); resolve(Object.fromEntries(new FormData(form))); d.close(); },
+      onsubmit: (e) => { e.preventDefault(); answer = Object.fromEntries(new FormData(form)); d.close(); },
     }, h('h2', {}, title), text && h('p', {}, text), extra,
     fields.map((f) => h('label', {}, f.label, h('input', { name: f.name, type: f.type || 'text', required: !f.optional, autocomplete: 'off', pattern: f.pattern, placeholder: f.placeholder }))),
     h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'), ok));
-    d.onclose = () => resolve(null);
+    // Answers once closed: the caller may open another dialog right away.
+    d.onclose = () => resolve(answer);
     d.replaceChildren(form);
     d.showModal();
   });
@@ -527,6 +531,49 @@ const activityPage = attempt(async () => {
   main.append(log.length ? h('div', { class: 'scroll' }, h('table', {},
     h('thead', {}, h('tr', {}, ['When', 'Action', 'Server', 'Detail', 'From'].map((t) => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, log.map((e) => h('tr', {}, h('td', {}, new Date(e.at).toLocaleString()), h('td', {}, e.action), h('td', {}, e.server), h('td', { class: 'wrap' }, e.detail), h('td', {}, e.source)))))) : h('p', {}, 'Nothing yet.'));
+});
+
+// --- agents (MCP) ------------------------------------------------------------
+
+const agentsPage = attempt(async () => {
+  const main = $('main');
+  const list = await call('GET', '/api/tokens');
+  if (location.hash !== '#/agents') return;
+  const button = (actions, text) => h('button', { type: 'button', class: actions ? 'main' : 'push', onclick: () => addAgent(actions) }, text);
+  main.replaceChildren(
+    h('div', { class: 'bar' }, h('h1', {}, 'Agents'), button(false, 'New read-only token'), button(true, 'New token with actions')),
+    h('p', {}, 'AI agents connect over MCP at ', h('code', {}, `${location.origin}/mcp`), ' with a token. Read-only tokens see apps, updates and job logs. Tokens with actions can also deploy, patch, restart, change image versions and upgrade host packages. Reboots stay here.'),
+    list.length ? h('div', { class: 'scroll' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Name', 'Access', 'Created', 'Last used', ''].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, list.map((t) => h('tr', {}, h('td', {}, t.name), h('td', {}, t.actions ? 'Can run actions' : 'Read only'),
+        h('td', {}, when(t.created)), h('td', {}, when(t.used_at)),
+        h('td', { class: 'num' }, h('button', { type: 'button', onclick: () => revokeAgent(t) }, 'Revoke'))))))) : h('p', {}, 'No tokens yet.'));
+});
+
+const addAgent = attempt(async (actions) => {
+  const v = await ask({
+    title: actions ? 'New token with actions' : 'New read-only token', confirm: 'Create token',
+    text: actions ? 'The agent will be able to change every server in this panel. Let it ask you before each action.' : 'The agent will be able to read the state of every server in this panel.',
+    fields: [{ name: 'name', label: 'Name', placeholder: 'Claude Code' }],
+  });
+  if (!v) return;
+  const { token } = await call('POST', '/api/tokens', { name: v.name, actions });
+  agentsPage();
+  const d = $('dialog');
+  d.onclose = () => d.replaceChildren();
+  d.replaceChildren(h('form', { method: 'dialog' }, h('h2', {}, 'Token created'),
+    h('p', {}, 'It is shown only now. For Claude Code:'),
+    h('pre', { class: 'copy' }, `claude mcp add --transport http dock-fleet ${location.origin}/mcp --header "Authorization: Bearer ${token}"`),
+    h('p', {}, 'Other clients: address ', h('code', {}, `${location.origin}/mcp`), ', transport Streamable HTTP, header ', h('code', {}, 'Authorization: Bearer <token>'), '.'),
+    h('div', { class: 'actions' }, h('button', { class: 'main' }, 'Close'))));
+  d.showModal();
+});
+
+const revokeAgent = attempt(async (t) => {
+  if (!(await ask({ title: `Revoke ${t.name}`, text: 'Agents using this token lose access now.', confirm: 'Revoke', danger: true }))) return;
+  await call('DELETE', `/api/tokens/${t.id}`);
+  toast(`${t.name} revoked`);
+  agentsPage();
 });
 
 // --- login -------------------------------------------------------------------

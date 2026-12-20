@@ -14,6 +14,10 @@ import (
 	"strings"
 	"testing"
 
+	mcpclient "github.com/mark3labs/mcp-go/client"
+	"github.com/mark3labs/mcp-go/client/transport"
+	"github.com/mark3labs/mcp-go/mcp"
+
 	"github.com/Murkrow02/dockerized-laravel/fleet/internal/api"
 )
 
@@ -44,6 +48,7 @@ func fakeWatchdog(t *testing.T) (*httptest.Server, *[]api.JobRequest) {
 		}
 		writeJSON(w, http.StatusAccepted, api.Job{ID: "20260101-000000-aaaaaa", Action: req.Action, Status: api.JobRunning})
 	})
+	mux.HandleFunc("GET /v1/jobs/{id}", reply(api.Job{ID: "20260101-000000-aaaaaa", Action: "patch", Status: api.JobOK}))
 	mux.HandleFunc("GET /v1/jobs/{id}/stream", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "event: log\ndata: %s\n\n", r.URL.RawQuery)
 	})
@@ -180,6 +185,139 @@ func TestPanelFlow(t *testing.T) {
 	b.do("POST", "/api/logout", nil)
 	if c, _ := b.do("GET", "/api/fleet", nil); c != 401 {
 		t.Errorf("after logout: %d", c)
+	}
+}
+
+func TestAgents(t *testing.T) {
+	wd, got := fakeWatchdog(t)
+	// A log longer than what agents get back.
+	long := strings.Repeat("è", logTail)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/stream") {
+			b, _ := json.Marshal(api.LogEvent{Text: long + "THE END"})
+			fmt.Fprintf(w, "event: log\ndata: %s\n\nevent: end\ndata: {}\n\n", b)
+			return
+		}
+		wd.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer front.Close()
+	p, b := newPanel(t, Config{AnyHost: true, Password: password})
+	if c, _ := b.do("POST", "/api/tokens", map[string]any{"name": "x"}); c != 401 {
+		t.Errorf("token without login: %d", c)
+	}
+	b.do("POST", "/api/login", map[string]string{"password": password})
+	id, err := p.st.putServer("shop", front.URL, wdKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := p.st.server(id)
+	p.poll.poll(t.Context(), s)
+
+	create := func(name string, actions bool) string {
+		c, body := b.do("POST", "/api/tokens", map[string]any{"name": name, "actions": actions})
+		var out struct{ Token string }
+		json.Unmarshal([]byte(body), &out)
+		if c != 201 || !strings.HasPrefix(out.Token, tokenPrefix) {
+			t.Fatalf("create token: %d %s", c, body)
+		}
+		return out.Token
+	}
+	reader, writer := create("reader", false), create("writer", true)
+	if _, body := b.do("GET", "/api/tokens", nil); strings.Contains(body, reader) || !strings.Contains(body, `"reader"`) {
+		t.Errorf("tokens: %s", body)
+	}
+
+	connect := func(token string) (*mcpclient.Client, error) {
+		c, err := mcpclient.NewStreamableHttpClient(b.base+"/mcp", transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + token}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		if err := c.Start(t.Context()); err != nil {
+			return nil, err
+		}
+		_, err = c.Initialize(t.Context(), mcp.InitializeRequest{Params: mcp.InitializeParams{
+			ProtocolVersion: mcp.LATEST_PROTOCOL_VERSION, ClientInfo: mcp.Implementation{Name: "test", Version: "1"}}})
+		return c, err
+	}
+	use := func(c *mcpclient.Client, tool string, args map[string]any) (string, bool) {
+		t.Helper()
+		r, err := c.CallTool(t.Context(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: tool, Arguments: args}})
+		if err != nil {
+			return err.Error(), true
+		}
+		text := r.Content[0].(mcp.TextContent).Text
+		if strings.Contains(text, wdKey) {
+			t.Errorf("%s leaks the watchdog key", tool)
+		}
+		return text, r.IsError
+	}
+	for _, bad := range []string{"", "nope", wdKey} {
+		if c, _ := b.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, "Authorization", "Bearer "+bad); c != 401 {
+			t.Errorf("token %q: %d", bad, c)
+		}
+	}
+	// The browser session opens nothing here, and a token opens only /mcp.
+	if c, _ := b.do("POST", "/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}); c != 401 {
+		t.Errorf("session on /mcp: %d", c)
+	}
+	anon := browser{t, &http.Client{}, b.base}
+	if c, _ := anon.do("GET", "/api/fleet", nil, "Authorization", "Bearer "+writer); c != 401 {
+		t.Errorf("token on /api: %d", c)
+	}
+
+	ro, err := connect(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := ro.ListTools(t.Context(), mcp.ListToolsRequest{})
+	if err != nil || len(tools.Tools) != 4 {
+		t.Errorf("read-only tools: %v %v", tools, err)
+	}
+	if text, bad := use(ro, "list_apps", nil); bad || !strings.Contains(text, `"name":"shop"`) || !strings.Contains(text, `"online":true`) {
+		t.Errorf("list_apps: %s", text)
+	}
+	if text, bad := use(ro, "get_app", map[string]any{"app_id": id}); bad || !strings.Contains(text, `"project":"shop"`) {
+		t.Errorf("get_app: %s", text)
+	}
+	if text, bad := use(ro, "get_app", map[string]any{"app_id": 99}); !bad {
+		t.Errorf("unknown app: %s", text)
+	}
+	if text, bad := use(ro, "check_updates", map[string]any{"app_id": id}); bad {
+		t.Errorf("check_updates: %s", text)
+	}
+	if text, bad := use(ro, "run_action", map[string]any{"app_id": id, "action": "patch"}); !bad || len(*got) != 0 {
+		t.Errorf("read-only token ran an action: %s", text)
+	}
+	text, bad := use(ro, "get_job", map[string]any{"app_id": id, "job_id": "20260101-000000-aaaaaa", "wait_seconds": 5})
+	if bad || !strings.Contains(text, "THE END") || !strings.Contains(text, `"status":"ok"`) || len(text) > logTail+1000 {
+		t.Errorf("get_job: %d bytes", len(text))
+	}
+	if text, bad := use(ro, "get_job", map[string]any{"app_id": id, "job_id": "../info"}); !bad {
+		t.Errorf("bad job id: %s", text)
+	}
+
+	rw, err := connect(writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, bad := use(rw, "run_action", map[string]any{"app_id": id, "action": "patch"}); bad || !strings.Contains(text, `"status":"running"`) {
+		t.Errorf("patch: %s", text)
+	}
+	if text, bad := use(rw, "run_action", map[string]any{"app_id": id, "action": "deploy"}); !bad || !strings.Contains(text, "another job is running") {
+		t.Errorf("busy: %s", text)
+	}
+	if text, bad := use(rw, "run_action", map[string]any{"app_id": id, "action": "host-reboot"}); !bad || len(*got) != 2 {
+		t.Errorf("reboot: %s", text)
+	}
+	if _, body := b.do("GET", "/api/audit", nil); !strings.Contains(body, `"source":"agent writer 127.0.0.1"`) {
+		t.Errorf("audit: %s", body)
+	}
+	if c, _ := b.do("DELETE", "/api/tokens/2", nil); c != 200 {
+		t.Errorf("revoke: %d", c)
+	}
+	if text, bad := use(rw, "list_apps", nil); !bad {
+		t.Errorf("revoked token works: %s", text)
 	}
 }
 

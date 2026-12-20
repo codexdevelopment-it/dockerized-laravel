@@ -115,6 +115,11 @@ func (p *Panel) Handler() http.Handler {
 	ui, _ := fs.Sub(uiFiles, "ui")
 	mux.Handle("GET /", http.FileServerFS(ui))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") })
+	// One route per method: a bare "/mcp" conflicts with "GET /".
+	agents := p.mcpHandler()
+	for _, m := range []string{"GET", "POST", "DELETE"} {
+		mux.Handle(m+" /mcp", agents)
+	}
 	mux.HandleFunc("GET /api/session", p.handleSession)
 	mux.HandleFunc("POST /api/setup", p.handleSetup)
 	mux.HandleFunc("POST /api/login", p.handleLogin)
@@ -131,6 +136,9 @@ func (p *Panel) Handler() http.Handler {
 	in("POST /api/logout", p.handleLogout)
 	in("GET /api/fleet", p.handleFleet)
 	in("GET /api/audit", p.handleAudit)
+	in("GET /api/tokens", p.handleTokens)
+	in("POST /api/tokens", p.handleAddToken)
+	in("DELETE /api/tokens/{id}", p.handleDeleteToken)
 	in("POST /api/servers", p.handleAddServer)
 	in("DELETE /api/servers/{id}", p.withServer(p.handleDeleteServer))
 	in("POST /api/servers/{id}/refresh", p.withServer(p.handleRefresh))
@@ -302,13 +310,12 @@ type fleetItem struct {
 	RunningJob *api.Job `json:"running_job,omitempty"`
 }
 
-func (p *Panel) handleFleet(w http.ResponseWriter, r *http.Request) {
+func (p *Panel) fleet() ([]fleetItem, error) {
 	servers, err1 := p.st.servers()
 	snaps, err2 := p.st.snapshots()
 	running, err3 := p.st.runningJobs()
 	if err := errors.Join(err1, err2, err3); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+		return nil, err
 	}
 	out := []fleetItem{}
 	for _, s := range servers {
@@ -317,6 +324,15 @@ func (p *Panel) handleFleet(w http.ResponseWriter, r *http.Request) {
 			it.RunningJob = &j
 		}
 		out = append(out, it)
+	}
+	return out, nil
+}
+
+func (p *Panel) handleFleet(w http.ResponseWriter, r *http.Request) {
+	out, err := p.fleet()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -371,15 +387,22 @@ func (p *Panel) handleDeleteServer(w http.ResponseWriter, r *http.Request, s ser
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// handleRefresh asks the watchdog to look for updates again (in background
-// there) and reads its state now.
-func (p *Panel) handleRefresh(w http.ResponseWriter, r *http.Request, s server) {
+// refresh asks the watchdog to look for updates again (in background there)
+// and reads its state now.
+func (p *Panel) refresh(ctx context.Context, s server) error {
 	var up api.Updates
-	if err := p.cl.json(r.Context(), s, "GET", "/v1/updates?refresh=1", nil, &up); err != nil {
+	if err := p.cl.json(ctx, s, "GET", "/v1/updates?refresh=1", nil, &up); err != nil {
+		return err
+	}
+	p.poll.poll(ctx, s)
+	return nil
+}
+
+func (p *Panel) handleRefresh(w http.ResponseWriter, r *http.Request, s server) {
+	if err := p.refresh(r.Context(), s); err != nil {
 		writeUpstream(w, err)
 		return
 	}
-	p.poll.poll(r.Context(), s)
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
@@ -397,22 +420,30 @@ func (p *Panel) handleStartJob(w http.ResponseWriter, r *http.Request, s server)
 	if !decode(w, r, &in) {
 		return
 	}
-	detail := strings.TrimSpace(in.Key + " " + in.Value)
-	// Logged before it runs: an action must never go unrecorded.
-	if err := p.st.audit(source(r), in.Action, s.Name, detail); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var j api.Job
-	if err := p.cl.json(r.Context(), s, "POST", "/v1/jobs", in, &j); err != nil {
-		p.audit(r, in.Action+" refused", s.Name, err.Error())
+	j, err := p.startJob(r.Context(), source(r), s, in)
+	if err != nil {
 		writeUpstream(w, err)
 		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
+}
+
+func (p *Panel) startJob(ctx context.Context, who string, s server, in api.JobRequest) (api.Job, error) {
+	var j api.Job
+	// Logged before it runs: an action must never go unrecorded.
+	if err := p.st.audit(who, in.Action, s.Name, strings.TrimSpace(in.Key+" "+in.Value)); err != nil {
+		return j, &apiError{http.StatusInternalServerError, err.Error()}
+	}
+	if err := p.cl.json(ctx, s, "POST", "/v1/jobs", in, &j); err != nil {
+		if e := p.st.audit(who, in.Action+" refused", s.Name, err.Error()); e != nil {
+			log.Print(e)
+		}
+		return j, err
 	}
 	if err := p.st.saveJobs(s.ID, j); err != nil {
 		log.Print(err)
 	}
-	writeJSON(w, http.StatusAccepted, j)
+	return j, nil
 }
 
 // proxyStream relays Server-Sent Events, forwarding only the named parameters.

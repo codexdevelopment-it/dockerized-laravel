@@ -32,6 +32,8 @@
   of them. `./dock watchdog status|info|rotate-key|logs`; `WATCHDOG`, `WATCHDOG_PORT`, `WATCHDOG_BIND`,
   `WATCHDOG_VERSION`; `doctor` section. Without Tailscale, or if the image can't be pulled, the stack starts
   without it and says so. The key is equivalent to root on the server.
+- The fleet panel is an MCP server too (`/mcp`): AI agents can read the state of the apps and, with a token that allows
+  it, run deploy, patch, restart, version changes and host upgrades. Tokens are created and revoked in **Agents**.
 - `./dock patch [--set KEY=VERSION]`: security updates without pulling code. Pulls newer builds of the service
   images, rebuilds the app on the current base image with the Debian packages upgraded (new `SECURITY_PATCH_STAMP`
   layer, kept by later deploys), restarts what changed. `--set` moves one image within its release line.

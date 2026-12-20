@@ -98,3 +98,4 @@ dialog h2 { margin: 0 0 .5rem; font-size: 1.25rem; }
   main, #top { padding-left: .8rem; padding-right: .8rem; }
   #top { flex-wrap: wrap; gap: .6rem 1rem; }
 }
+.copy { white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }

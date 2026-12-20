@@ -87,6 +87,26 @@ They are not children of the watchdog, so they go on when a deploy replaces it. 
 `.git/dock/watchdog/jobs/` (last 50). One job per project at a time; host actions also queue across the projects of a
 server. Without systemd the watchdog is read-only.
 
+## AI agents (MCP)
+
+The panel is also an MCP server (Streamable HTTP, `/mcp`), built with [mcp-go](https://github.com/mark3labs/mcp-go).
+Create a token in **Agents**, then for example:
+
+```bash
+claude mcp add --transport http dock-fleet http://100.x.y.z:8090/mcp --header "Authorization: Bearer dockmcp_..."
+```
+
+| Tool | Token | Purpose |
+|---|---|---|
+| `list_apps`, `get_app` | any | Health, versions, pending updates, host, last jobs |
+| `check_updates` | any | Look for updates again |
+| `get_job` | any | Status and end of the log, can wait up to 50 s |
+| `run_action` | with actions | `deploy`, `patch`, `restart`, `set-version`, `host-upgrade` |
+
+The agent never sees a watchdog key. Rebooting is left to people. Every action is in **Activity** with the token's name.
+A token reaches every server in the panel: prefer read-only ones, and keep the client's confirmation on for `run_action`.
+The machine running the agent must be on the tailnet.
+
 ## Update checks
 
 Every 6 hours, or with **Check for updates**:

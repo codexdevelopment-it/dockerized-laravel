@@ -94,6 +94,8 @@ docker/
   100.64.0.0/10, checked in both `watchdog.sh` and Go (`CheckBind`); never add `ports:`. The API has a closed
   list of actions (`resolve` in `jobs.go`), no free-form commands; jobs run through `systemd-run` so they survive the
   watchdog being recreated. `watchdog_ensure` never fails the command, and `build_compose_args` never writes.
+- MCP (`fleet/internal/panel/mcp.go`): agents use panel tokens, never watchdog keys; read-only tokens get a server
+  without `run_action`. `agentActions` leaves `host-reboot` out on purpose.
 - `*_VERSION` keys accepted by `patch --set` are listed in `PATCH_VERSION_KEYS` (dock) and `versionKeys`
   (`jobs.go`); image to variable mapping is `imageRules` (`updates.go`). Keep them in sync with the compose files.
 - `.git/dock/patch-stamp` must reach every build (`DOCK_PATCH_STAMP`): without it a deploy after `dock patch`
