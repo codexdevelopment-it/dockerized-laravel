@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port checks use `ss` before `lsof`: without root, `lsof` doesn't see ports held by other users' processes.
 - Container names no longer accept dots: Compose project names (`-p CONTAINER_NAME`) refuse them, so
   `./dock start` failed after a clean install.
 - Versions: PHP 8.5.13, Composer 2.11.4, php-extension-installer 2.13.4, FrankenPHP 1.14.1, Node 26 LTS
@@ -24,6 +25,16 @@
 
 ### Added
 
+- **Watchdog and fleet panel.** Production stacks on a server with Tailscale start a small `watchdog` container
+  (`docker/compose/watchdog.yml`): versions, pending updates and host state over an API that only listens on
+  the Tailscale address and needs a key, plus a closed list of actions (deploy, patch, set a version, restart, host
+  upgrade, reboot) run on the host as systemd units. The panel in `fleet/` (not copied into projects) shows all
+  of them. `./dock watchdog status|info|rotate-key|logs`; `WATCHDOG`, `WATCHDOG_PORT`, `WATCHDOG_BIND`,
+  `WATCHDOG_VERSION`; `doctor` section. Without Tailscale, or if the image can't be pulled, the stack starts
+  without it and says so. The key is equivalent to root on the server.
+- `./dock patch [--set KEY=VERSION]`: security updates without pulling code. Pulls newer builds of the service
+  images, rebuilds the app on the current base image with the Debian packages upgraded (new `SECURITY_PATCH_STAMP`
+  layer, kept by later deploys), restarts what changed. `--set` moves one image within its release line.
 - `./dock autodeploy`: continuous deployment from the host's cron. Every `AUTODEPLOY_INTERVAL` minutes
   (default 2) it fetches `origin/BRANCH` and runs `./dock deploy -y` when there are new commits.
   `enable [--every N]` checks that git can fetch without a terminal (no ssh-agent, as under cron) and

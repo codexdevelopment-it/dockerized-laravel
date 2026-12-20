@@ -66,6 +66,7 @@ Laravel     artisan|a · composer · npm · npx · node · php · exec [--root] 
 Database    db · db:dump [file] · db:restore <file>
 Backups     backups enable · disable · status · run · list · download [sel] · restore [sel] · prune · logs
 Operations  deploy [-y] [--skip-pull] [--backup] · autodeploy enable [--every N] · disable · status · logs
+            patch [-y] [--set KEY=VERSION] · watchdog [status|info|rotate-key|logs]
             doctor · update [--check] · help [command]
 Global      -v/--verbose · -q/--quiet · -y/--yes · -e/--env <file> · --debug
 ```
@@ -147,6 +148,8 @@ venv, a binary download, ...), `release.sh` runs in staging/production images wi
 | `NGINX_VERSION`, `CADDY_VERSION` | `stable-alpine`, `2-alpine` | Web server image tags |
 | `REDIS_VERSION`, `MAILPIT_VERSION`, `MEILISEARCH_VERSION`, `PHPMYADMIN_VERSION`, `SOKETI_VERSION`, `GOTENBERG_VERSION` | see [Services](#services) | Service image tags |
 | `APP_MEMORY_LIMIT`, `DB_MEMORY_LIMIT` | `1G` | Container memory limits in production |
+| `WATCHDOG` | on in production with Tailscale | `false` disables the [watchdog](#security-updates-and-fleet-panel), `true` forces it elsewhere |
+| `WATCHDOG_PORT`, `WATCHDOG_BIND` | first free from `9700`, Tailscale IP | Where it listens (Tailscale addresses only) |
 | `USER_ID`, `GROUP_ID` | your UID/GID | Container user (written by `deploy`) |
 
 Relative mount paths are relative to the project root. Variables already exported in your shell override
@@ -290,6 +293,27 @@ shows the command to enable it; `AUTODEPLOY=false` in `.env` hides that hint.
 
 > Anyone who can push to `BRANCH` deploys to the server, migrations included: protect the branch.
 
+### Security updates and fleet panel
+
+```bash
+./dock patch                              # newer builds of the images, OS packages upgraded, restart what changed
+./dock patch --set PHP_VERSION=8.5.14     # also move one image within its release line, saved in .env
+```
+
+`patch` doesn't pull the app's code. PHP extensions stay cached unless the PHP image itself changed. Jumps to
+another release line (PHP 8 to 9, PostgreSQL 18 to 19, MariaDB 11.8 to 12) are refused: edit `.env` by hand.
+
+With several servers, the **fleet panel** shows versions and pending updates of every stack and runs
+deploy, patch, restart and host upgrades from the browser. It is in [`fleet/`](fleet/README.md) and is not copied
+into projects. Each production stack exposes a small **watchdog** container to it:
+
+- it starts by itself with `./dock start` / `deploy` when the server has a Tailscale address, and is skipped
+  with a warning otherwise (`WATCHDOG=false` turns it off);
+- `./dock watchdog info` prints the string to paste in the panel; `./dock watchdog rotate-key` replaces the key.
+
+> The watchdog can run `./dock` and `apt` on the host: its key is equivalent to root. It only listens on the
+> Tailscale address and refuses any other source, other containers included.
+
 ### HTTPS
 
 `SERVER=caddy` + `DOMAIN`: certificates are issued on the first request. DNS must point at the server and
@@ -375,6 +399,7 @@ docker/compose/environments/<env>.yml            local: whole project mounted; e
 docker/compose/servers/<SERVER>.yml              server program + front container
 docker/compose/services/<service>.yml            one per SERVICES entry
 docker/compose/ports/<service>.yml               host ports (PUBLISH_DB_PORT, PUBLISH_REDIS_PORT)
+docker/compose/watchdog.yml                      production with Tailscale
 docker/compose/project.yml                       optional, yours: always merged last
 ```
 
@@ -389,7 +414,7 @@ production; node_modules never shipped). PHP extensions are compiled once in a s
 
 ```text
 ├── dock                     CLI
-├── scripts/lib/             colors, utils, env, checks, docker, ui, cron, backups, autodeploy
+├── scripts/lib/             colors, utils, env, checks, docker, ui, cron, backups, autodeploy, watchdog
 └── docker/
     ├── Dockerfile
     ├── AGENTS.md            usage guide for AI coding agents
@@ -428,12 +453,13 @@ Start with `./dock doctor`.
 | Auto-deploy does nothing | `./dock autodeploy status` (problem, last check); `./dock autodeploy logs` |
 | Backup upload failed | `./dock backups logs`; the file waits in `backups/pending/` and the next run retries it |
 | Cron backups never run | `./dock backups status`; check the cron service is running (`systemctl status cron`) |
+| Watchdog not started | `./dock doctor` (Tailscale, image, port); `./dock watchdog logs` |
 | Old setup: DB data in `docker/compose/db-data` | Still used automatically (dock warns); move it to `./db-data` when convenient |
 
 ## Contributing
 
 ```bash
-make lint      # shellcheck + bash -n + compose config for every env/server/db combination
+make lint      # shellcheck + bash -n + compose config for every env/server/db combination + Go tests of fleet/
 ```
 
 CI runs the same checks on every push (`.github/workflows/ci.yml`). See [CHANGELOG.md](CHANGELOG.md).

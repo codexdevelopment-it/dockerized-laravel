@@ -18,8 +18,9 @@ PHP, Composer, Node and the database live in containers, **not on the host**.
   `docker/config/*` (php.ini, nginx, Caddy, supervisor, fpm) is meant to be customised.
 - Destructive commands need explicit user approval: `./dock fresh`, `./dock db:restore`,
   `./dock backups restore`, `./dock backups prune`, `./dock deploy`, `./dock autodeploy enable`,
-  deleting `db-data/`.
-- Never print or copy `BACKUP_*` secrets from `.env` (S3 keys, `BACKUP_PASSWORD`).
+  `./dock patch`, `./dock watchdog rotate-key`, deleting `db-data/`.
+- Never print or copy `BACKUP_*` secrets from `.env` (S3 keys, `BACKUP_PASSWORD`), nor the output of
+  `./dock watchdog info` / `.git/dock/watchdog.key`: that key gives root on the server.
 
 ## Everyday commands
 
@@ -38,6 +39,8 @@ PHP, Composer, Node and the database live in containers, **not on the host**.
 | Backup / restore | `./dock db:dump [file]` · `./dock db:restore <file.sql.gz>` |
 | Off-site backups (S3) | `./dock backups` (status) · `backups list` · `backups run` · `backups restore <latest\|N>` |
 | Auto-deploy (server) | `./dock autodeploy` (status) · `autodeploy logs` |
+| Security updates (server) | `./dock patch` (images + OS packages; `--set PHP_VERSION=8.5.14` to move one version) |
+| Fleet panel agent (server) | `./dock watchdog` (status) · `watchdog logs` |
 | Diagnose problems | `./dock doctor` |
 | Resolved compose config | `./dock config` |
 

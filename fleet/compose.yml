@@ -1,0 +1,31 @@
+# Fleet panel. Settings in fleet/.env or the shell, see README.md.
+name: dock-panel
+
+services:
+  panel:
+    image: '${PANEL_IMAGE:-ghcr.io/codexdevelopment-it/dock-panel}:${PANEL_VERSION:-0.1.0}'
+    build:
+      context: .
+      dockerfile: Dockerfile.panel
+      args:
+        VERSION: '${PANEL_VERSION:-0.1.0}'
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    ports:
+      - '${PANEL_BIND:-127.0.0.1}:${PANEL_PORT:-8090}:8090'
+    environment:
+      PANEL_PASSWORD: '${PANEL_PASSWORD:-}'
+      PANEL_SECRET: '${PANEL_SECRET:-}'
+      PANEL_ALLOW_ANY_HOST: '${PANEL_ALLOW_ANY_HOST:-false}'
+    volumes:
+      - panel-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  panel-data:

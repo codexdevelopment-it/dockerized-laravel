@@ -154,8 +154,13 @@ prepare_compose_env() {
     # behind a reverse proxy on the host); empty publishes on every interface.
     DOCK_APP_BIND="${APP_BIND:+${APP_BIND}:}"
 
-    export DOCK_ENV DB_DRIVER RESTART_POLICY USER_ID GROUP_ID DOCK_APP_BIND \
+    # Date of the last ./dock patch. Kept between builds: without it the next
+    # deploy would go back to the cached, unpatched package layer.
+    DOCK_PATCH_STAMP="${DOCK_PATCH_STAMP:-$(cat "${PROJECT_ROOT}/.git/dock/patch-stamp" 2>/dev/null)}"
+
+    export DOCK_ENV DB_DRIVER RESTART_POLICY USER_ID GROUP_ID DOCK_APP_BIND DOCK_PATCH_STAMP \
         STORAGE_MOUNT_PATH DB_MOUNT_PATH DOCK_WITH_FRANKENPHP DOCK_IMAGE_SUFFIX DOCK_PHP_BASE_IMAGE
+    watchdog_prepare_env
 }
 
 # -----------------------------------------------------------------------------
@@ -257,6 +262,14 @@ config_risks() {
     raw="$(get_env_value "${DOCK_ENV_FILE:-/dev/null}" DB_PASSWORD)"
     if [[ "$raw" == *"\${"* ]] &&! grep -qE "^DB_PASSWORD='" "${DOCK_ENV_FILE:-/dev/null}" 2>/dev/null; then
         echo "warn|DB_PASSWORD contains '\${': Laravel expands it, the database doesn't. Single-quote the value"
+    fi
+
+    if watchdog_wanted; then
+        if [[ -n "${WATCHDOG_BIND:-}" ]] && ! is_tailnet_ip "$WATCHDOG_BIND"; then
+            echo "high|WATCHDOG_BIND=${WATCHDOG_BIND} is not a Tailscale address (100.64.0.0/10): the watchdog gives root on this server and won't start there. Remove it to detect the address"
+        elif [[ -z "${DOCK_WATCHDOG_BIND:-}" ]] && ! watchdog_bind_ip >/dev/null; then
+            echo "warn|No Tailscale address: the watchdog (fleet panel) is not started. Install Tailscale or set WATCHDOG=false"
+        fi
     fi
 
     is_local_env && return 0

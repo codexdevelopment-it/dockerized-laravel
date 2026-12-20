@@ -9,8 +9,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Lint (bash -n, shellcheck, compose matrix)
+      - name: Lint (bash -n, shellcheck, compose matrix, fleet Go tests)
         run: make lint
+
+  fleet-images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f fleet/Dockerfile.watchdog fleet
+      - run: docker build -f fleet/Dockerfile.panel fleet
 
   build:
     runs-on: ubuntu-latest

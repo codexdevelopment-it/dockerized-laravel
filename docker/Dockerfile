@@ -107,6 +107,17 @@ RUN if [ "${USER_ID}" = "0" ] || [ "${GROUP_ID}" = "0" ]; then \
     && usermod -aG www-data laravel \
     && mkdir -p /etc/supervisor/programs
 
+# Security updates of the Debian packages: ./dock patch changes the stamp, which
+# rebuilds from here on and keeps the compiled extensions (`base`) cached.
+# Empty until the first patch.
+ARG SECURITY_PATCH_STAMP=""
+RUN if [ -n "${SECURITY_PATCH_STAMP}" ]; then \
+        echo "Security updates ${SECURITY_PATCH_STAMP}" \
+        && apt-get update \
+        && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+        && apt-get clean && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 # Project additions (APT_PACKAGES in .env, docker/config/build/runtime.sh).
 # docker/config/build is the separate build context "dock-build" (compose
 # additional_contexts), so the project's .dockerignore can't hide it.

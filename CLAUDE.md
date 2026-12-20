@@ -7,7 +7,7 @@ A Docker toolkit dropped into Laravel projects. `configure-app.sh` copies `dock`
 `./dock` for everything (dev, deploy). `docker/AGENTS.md` is the *user-facing* agent guide shipped to
 projects; this file is for working on the toolkit itself.
 
-Repo: `https://github.com/Murkrow02/dockerized-laravel` (mirror: `codexdevelopment-it`). The installer and
+Repo: `https://github.com/codexdevelopment-it/dockerized-laravel` (`Murkrow02/...` redirects there; images go to `ghcr.io/codexdevelopment-it`). The installer and
 `dock update` default to Murkrow02 (`DOCKERIZED_LARAVEL_REPO`, `DOCK_REPO` override).
 
 ## Layout
@@ -28,11 +28,15 @@ scripts/lib/
                          Uses dock's db_dump_sql / db_require / cmd_db_restore / env_path.
   autodeploy.sh          ./dock autodeploy: cron fetches origin/BRANCH, runs `dock deploy -y` when ahead.
                          Uses dock's dock_state_dir / deploy_lock / DOCK_BIN.
+  watchdog.sh            ./dock watchdog: key, port, Tailscale address, image; adds compose/watchdog.yml.
+                         Uses dock's dock_state_dir / env_path / short_path / cmd_logs.
 scripts/dev/             toolkit-only dev tools (not copied into projects)
+fleet/                   Go module, never copied into projects: cmd/watchdog (agent, one per stack),
+                         cmd/panel (web UI, SQLite), internal/. Images released by `fleet-v*` tags. See fleet/README.md
 docker/
   Dockerfile             targets: local | staging | production (see header)
   AGENTS.md              shipped agent guide
-  compose/               base.yml, databases/, environments/, servers/, services/
+  compose/               base.yml, watchdog.yml, databases/, environments/, servers/, services/
   config/                php, supervisor, nginx, caddy, fpm, postgres, build hooks (user-customisable)
 ```
 
@@ -85,6 +89,15 @@ docker/
   and log repeated problems once (it runs every couple of minutes).
 - Risky-config checks live in `config_risks` (env.sh): `high|msg` / `warn|msg` lines, printed by
   `validate_full_env` once per run (`DOCK_CONFIG_WARNED`) and by `doctor`. Add new checks there.
+- Watchdog: its key equals root on the host. It stays in `.git/dock/watchdog.key` (0600, rewritten in place: the
+  container has that inode mounted), never in `.env`, argv or a container's environment. Bind only to
+  100.64.0.0/10, checked in both `watchdog.sh` and Go (`CheckBind`); never add `ports:`. The API has a closed
+  list of actions (`resolve` in `jobs.go`), no free-form commands; jobs run through `systemd-run` so they survive the
+  watchdog being recreated. `watchdog_ensure` never fails the command, and `build_compose_args` never writes.
+- `*_VERSION` keys accepted by `patch --set` are listed in `PATCH_VERSION_KEYS` (dock) and `versionKeys`
+  (`jobs.go`); image to variable mapping is `imageRules` (`updates.go`). Keep them in sync with the compose files.
+- `.git/dock/patch-stamp` must reach every build (`DOCK_PATCH_STAMP`): without it a deploy after `dock patch`
+  would reuse the cached, unpatched package layer.
 - Never pass secrets as `docker exec -e VAR=value` (shows in `ps`): set the variable on the docker
   command and pass `-e VAR`.
 
@@ -116,7 +129,8 @@ never go back to FrankenPHP's static binary, it embeds its own PHP version and e
 
 ## Testing changes
 
-- `make lint`: `bash -n`, shellcheck, `docker compose config` for all 45 env/server/db combinations.
+- `make lint`: `bash -n`, shellcheck, `docker compose config` for all 45 env/server/db combinations (production
+  ones with the watchdog), `make fleet` (gofmt, go vet, go test).
 - End to end: `./configure-app.sh -t new -n Test -c dltest --non-interactive -y` in a scratch dir, then
   `./dock start`, switch `SERVER`, and `APP_ENV=production` + `git init && git commit` + `./dock deploy --skip-pull -y`.
 - Keep README.md, docker/AGENTS.md, CHANGELOG.md and this file in sync with behaviour changes.

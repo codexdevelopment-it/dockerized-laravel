@@ -1,0 +1,321 @@
+package watchdog
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Murkrow02/dockerized-laravel/fleet/internal/api"
+)
+
+const keepJobs = 50
+
+var (
+	jobIDRe        = regexp.MustCompile(`^\d{8}-\d{6}-[0-9a-f]{6}$`)
+	versionValueRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	errBusy        = errors.New("another job is running for this project")
+	errBadJob      = errors.New("invalid job")
+)
+
+// versionKeys that set-version accepts. dock has the same list and also
+// refuses values outside the current release line.
+var versionKeys = []string{
+	"PHP_VERSION", "NODE_VERSION", "FRANKENPHP_VERSION", "MARIADB_VERSION", "POSTGRES_VERSION",
+	"PGVECTOR_VERSION", "NGINX_VERSION", "CADDY_VERSION", "REDIS_VERSION", "MAILPIT_VERSION",
+	"MEILISEARCH_VERSION", "PHPMYADMIN_VERSION", "SOKETI_VERSION", "GOTENBERG_VERSION", "WATCHDOG_VERSION",
+}
+
+// hostUpgrade: -w so two watchdogs of the same droplet queue up; confold keeps
+// edited config files without asking.
+const hostUpgrade = `set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 -y -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade`
+
+// resolve turns a request into a fixed argv.
+func (s *Server) resolve(r api.JobRequest) (argv []string, root bool, err error) {
+	bad := func(f string, a ...any) ([]string, bool, error) {
+		return nil, false, fmt.Errorf("%w: "+f, append([]any{errBadJob}, a...)...)
+	}
+	if (r.Key != "" || r.Value != "") && r.Action != api.ActionSetVersion {
+		return bad("%s takes no key/value", r.Action)
+	}
+	dock := []string{filepath.Join(s.cfg.ProjectRoot, "dock"), "-v", "-e", s.cfg.EnvFile}
+	lock := []string{"flock", "-w", "1800", "/run/lock/dock-host.lock"}
+	switch r.Action {
+	case api.ActionDeploy:
+		return append(dock, "deploy", "-y"), false, nil
+	case api.ActionPatch:
+		return append(dock, "patch", "-y"), false, nil
+	case api.ActionRestart:
+		return append(dock, "restart"), false, nil
+	case api.ActionSetVersion:
+		if !slices.Contains(versionKeys, r.Key) {
+			return bad("unknown version key %q", r.Key)
+		}
+		if !versionValueRe.MatchString(r.Value) {
+			return bad("value is not an image version")
+		}
+		return append(dock, "patch", "-y", "--set", r.Key+"="+r.Value), false, nil
+	case api.ActionHostUpgrade, api.ActionHostReboot:
+		if !s.exec.hostActions() {
+			return bad("%s is not available on this host", r.Action)
+		}
+		if r.Action == api.ActionHostUpgrade {
+			return append(lock, "/bin/bash", "-c", hostUpgrade), true, nil
+		}
+		if r.Confirm == "" || r.Confirm != s.hostname() {
+			return bad("confirm must repeat the hostname")
+		}
+		return append(lock, "systemctl", "reboot"), true, nil
+	}
+	return bad("unknown action %q", r.Action)
+}
+
+// jobStore keeps <id>.json, <id>.log and <id>.exit in .git/dock/watchdog/jobs
+// on the host, so jobs outlive the watchdog.
+type jobStore struct {
+	s        *Server
+	hostDir  string
+	dir      string
+	uid, gid int
+	mu       sync.Mutex
+	onDone   func(api.Job)
+}
+
+func (js *jobStore) file(id, ext string) string { return filepath.Join(js.dir, id+ext) }
+
+func (js *jobStore) init() error {
+	if err := os.MkdirAll(js.dir, 0o700); err != nil {
+		return err
+	}
+	// The job runs as the owner of the checkout and writes here.
+	js.chown(filepath.Dir(js.dir))
+	js.chown(js.dir)
+	return nil
+}
+
+func (js *jobStore) chown(p string) {
+	if os.Geteuid() == 0 {
+		if err := os.Lchown(p, js.uid, js.gid); err != nil {
+			log.Printf("chown %s: %v", p, err)
+		}
+	}
+}
+
+func (js *jobStore) save(j api.Job) error {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return err
+	}
+	tmp := js.file(j.ID, ".json.tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	js.chown(tmp)
+	return os.Rename(tmp, js.file(j.ID, ".json"))
+}
+
+func (js *jobStore) get(id string) (api.Job, error) {
+	var j api.Job
+	if !jobIDRe.MatchString(id) {
+		return j, os.ErrNotExist
+	}
+	b, err := os.ReadFile(js.file(id, ".json"))
+	if err != nil {
+		return j, err
+	}
+	return j, json.Unmarshal(b, &j)
+}
+
+// list returns the stored jobs, newest first.
+func (js *jobStore) list() []api.Job {
+	names, _ := filepath.Glob(filepath.Join(js.dir, "*.json"))
+	slices.Sort(names)
+	slices.Reverse(names)
+	jobs := []api.Job{}
+	for _, n := range names {
+		if j, err := js.get(strings.TrimSuffix(filepath.Base(n), ".json")); err == nil {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs
+}
+
+func (js *jobStore) start(r api.JobRequest) (api.Job, error) {
+	if err := js.s.exec.supported(); err != nil {
+		return api.Job{}, fmt.Errorf("%w: %v", errBadJob, err)
+	}
+	argv, root, err := js.s.resolve(r)
+	if err != nil {
+		return api.Job{}, err
+	}
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	if err := js.init(); err != nil {
+		return api.Job{}, err
+	}
+	jobs := js.list()
+	if slices.ContainsFunc(jobs, func(j api.Job) bool { return j.Status == api.JobRunning }) {
+		return api.Job{}, errBusy
+	}
+	for i, j := range jobs {
+		if i >= keepJobs-1 {
+			for _, ext := range []string{".json", ".log", ".exit"} {
+				os.Remove(js.file(j.ID, ext))
+			}
+		}
+	}
+
+	now := time.Now().UTC()
+	rnd := make([]byte, 3)
+	rand.Read(rnd)
+	j := api.Job{ID: fmt.Sprintf("%s-%x", now.Format("20060102-150405"), rnd), Action: r.Action,
+		Key: r.Key, Value: r.Value, Status: api.JobRunning, StartedAt: now}
+	if err := os.WriteFile(js.file(j.ID, ".log"), nil, 0o600); err != nil {
+		return api.Job{}, err
+	}
+	js.chown(js.file(j.ID, ".log"))
+	// Saved before starting: a job must never run without a record.
+	if err := js.save(j); err != nil {
+		return api.Job{}, err
+	}
+	j.PID, err = js.s.exec.start(jobSpec{id: j.ID, argv: argv, root: root,
+		log: filepath.Join(js.hostDir, j.ID+".log"), exit: filepath.Join(js.hostDir, j.ID+".exit")})
+	if err != nil {
+		os.WriteFile(js.file(j.ID, ".log"), []byte(err.Error()+"\n"), 0o600)
+		js.finish(&j, api.JobFailed, nil)
+		return j, err
+	}
+	if err := js.save(j); err != nil {
+		log.Printf("job %s: %v", j.ID, err)
+	}
+	log.Printf("job %s started: %s %s", j.ID, j.Action, strings.TrimSpace(j.Key+" "+j.Value))
+	go js.watch(j)
+	return j, nil
+}
+
+func (js *jobStore) finish(j *api.Job, status string, code *int) {
+	now := time.Now().UTC()
+	j.Status, j.ExitCode, j.FinishedAt, j.PID = status, code, &now, 0
+	if err := js.save(*j); err != nil {
+		log.Printf("job %s: %v", j.ID, err)
+	}
+	log.Printf("job %s: %s", j.ID, status)
+}
+
+// exitCode reads what the wrapper wrote, if the job ended.
+func (js *jobStore) exitCode(id string) (int, bool) {
+	b, err := os.ReadFile(js.file(id, ".exit"))
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	return n, err == nil
+}
+
+// watch follows a job to its end, started now or by a previous watchdog.
+func (js *jobStore) watch(j api.Job) {
+	for tick := 1; ; tick++ {
+		code, done := js.exitCode(j.ID)
+		if !done && tick%5 == 0 && !js.s.exec.alive(j.ID, j.PID) {
+			// It may have ended between the two checks.
+			if code, done = js.exitCode(j.ID); !done {
+				status := api.JobLost
+				if j.Action == api.ActionHostReboot {
+					status = api.JobOK
+				}
+				js.finish(&j, status, nil)
+				break
+			}
+		}
+		if done {
+			status := api.JobOK
+			if code != 0 {
+				status = api.JobFailed
+			}
+			js.finish(&j, status, &code)
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	if js.onDone != nil {
+		js.onDone(j)
+	}
+}
+
+// resume picks up the jobs left running by a previous watchdog.
+func (js *jobStore) resume() {
+	for _, j := range js.list() {
+		if j.Status == api.JobRunning {
+			log.Printf("job %s: still running, following it", j.ID)
+			go js.watch(j)
+		}
+	}
+}
+
+// stream sends the log from offset, then follows it until the job ends. Only
+// whole lines are sent while it runs, so offsets never split a character.
+func (js *jobStore) stream(ctx context.Context, id string, offset int64, send func(api.LogEvent) error, ping func() error) (api.Job, error) {
+	j, err := js.get(id)
+	if err != nil {
+		return j, err
+	}
+	f, err := os.Open(js.file(id, ".log"))
+	if err != nil {
+		return j, err
+	}
+	defer f.Close()
+	buf := make([]byte, 64<<10)
+	for idle := 0; ; {
+		// Status first: output written before the end is then never missed.
+		if j, err = js.get(id); err != nil {
+			return j, err
+		}
+		for {
+			n, err := f.ReadAt(buf, offset)
+			if n == 0 {
+				break
+			}
+			chunk := buf[:n]
+			if i := strings.LastIndexByte(string(chunk), '\n'); i >= 0 {
+				chunk = chunk[:i+1]
+			} else if n < len(buf) && j.Status == api.JobRunning {
+				break
+			}
+			offset += int64(len(chunk))
+			idle = 0
+			if err := send(api.LogEvent{Text: strings.ToValidUTF8(string(chunk), "\uFFFD"), Offset: offset}); err != nil {
+				return j, err
+			}
+			if err != nil && err != io.EOF {
+				return j, err
+			}
+		}
+		if j.Status != api.JobRunning {
+			return j, nil
+		}
+		if idle++; idle%30 == 0 {
+			if err := ping(); err != nil {
+				return j, err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return j, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}

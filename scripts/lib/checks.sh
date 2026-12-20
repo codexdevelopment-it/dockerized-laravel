@@ -27,12 +27,13 @@ check_docker() {
     fi
 }
 
-# port_in_use <port>: best effort, silent when no tool is available.
+# port_in_use <port>: best effort, silent when no tool is available. ss first:
+# without root, lsof doesn't see other users' sockets (Docker's, the watchdog's).
 port_in_use() {
-    if command_exists lsof; then
-        lsof -nP -iTCP:"$1" -sTCP:LISTEN -t &>/dev/null
-    elif command_exists ss; then
+    if command_exists ss; then
         ss -ltnH "sport = :$1" 2>/dev/null | grep -q .
+    elif command_exists lsof; then
+        lsof -nP -iTCP:"$1" -sTCP:LISTEN -t &>/dev/null
     else
         return 1
     fi
@@ -47,6 +48,7 @@ published_ports() {
     if publish_db_port; then
         if is_postgres_driver; then echo "${FORWARD_DB_PORT:-5432}:Database"; else echo "${FORWARD_DB_PORT:-3306}:Database"; fi
     fi
+    watchdog_enabled && echo "${WATCHDOG_PORT:-9700}:Watchdog"
     local s
     for s in $(parse_services); do
         case "$s" in

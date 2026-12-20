@@ -1,0 +1,42 @@
+# =============================================================================
+# Watchdog: read by the fleet panel over Tailscale (scripts/lib/watchdog.sh).
+# Added by dock on production servers that have a Tailscale address.
+#
+# privileged + pid: host let it run ./dock and apt on the host: its key is
+# equivalent to root. It listens on the Tailscale address only and refuses to
+# start on any other; never add `ports:` here.
+# =============================================================================
+
+services:
+  watchdog:
+    container_name: '${CONTAINER_NAME}-watchdog'
+    image: '${WATCHDOG_IMAGE:-ghcr.io/codexdevelopment-it/dock-watchdog}:${WATCHDOG_VERSION:-0.1.0}'
+    restart: '${RESTART_POLICY:-no}'
+    security_opt: ['no-new-privileges:true']
+    network_mode: host
+    pid: host
+    privileged: true
+    environment:
+      CONTAINER_NAME: '${CONTAINER_NAME}'
+      DOCK_WATCHDOG_BIND: '${DOCK_WATCHDOG_BIND:?set by dock}'
+      WATCHDOG_PORT: '${WATCHDOG_PORT:-9700}'
+      DOCK_PROJECT_ROOT: '${DOCK_PROJECT_ROOT:?set by dock}'
+      DOCK_ENV_FILE: '${DOCK_ENV_FILE_ABS:?set by dock}'
+      DOCK_HOST_UID: '${DOCK_HOST_UID:?set by dock}'
+      DOCK_HOST_GID: '${DOCK_HOST_GID:?set by dock}'
+      DOCK_ENV: '${DOCK_ENV:-production}'
+      SERVER: '${SERVER:-artisan}'
+      DB_DRIVER: '${DB_DRIVER:-mariadb}'
+      GOMEMLIMIT: 96MiB
+    volumes:
+      - '/var/run/docker.sock:/var/run/docker.sock'
+      - '../../.git/dock/watchdog.key:/run/dock/watchdog.key:ro'
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'

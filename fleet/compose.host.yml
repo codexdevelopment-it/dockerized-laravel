@@ -1,0 +1,10 @@
+# Panel on a droplet that also runs watched apps. A watchdog refuses Docker's
+# bridge addresses, so the panel must share the host's network to reach the one
+# on its own machine:
+#   docker compose -f compose.yml -f compose.host.yml up -d
+services:
+  panel:
+    network_mode: host
+    ports: !reset []
+    environment:
+      PANEL_LISTEN: '${PANEL_BIND:-127.0.0.1}:${PANEL_PORT:-8090}'

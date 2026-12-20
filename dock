@@ -12,7 +12,7 @@
 # No `set -e`: it misfires inside functions used in AND-OR lists. Failures are
 # handled explicitly with `|| return 1`.
 
-VERSION="3.0.0"
+VERSION="3.1.0"
 DOCK_REPO="${DOCK_REPO:-Murkrow02/dockerized-laravel}"
 DOCK_BRANCH="${DOCK_BRANCH:-main}"
 
@@ -40,6 +40,7 @@ source "${SCRIPT_LIB_DIR}/ui.sh"
 source "${SCRIPT_LIB_DIR}/cron.sh"
 source "${SCRIPT_LIB_DIR}/backups.sh"
 source "${SCRIPT_LIB_DIR}/autodeploy.sh"
+source "${SCRIPT_LIB_DIR}/watchdog.sh"
 
 VERBOSE=false
 QUIET=false
@@ -104,6 +105,8 @@ $(echo -e "${BOLD}OPERATIONS${NC}")
     deploy [-y] [--skip-pull] [--backup]   Pull, build, migrate, cache, reload
     autodeploy enable [--every N]  Cron: deploy new commits of BRANCH every N min (default 2)
     autodeploy disable|status|logs [-f]
+    patch [-y] [--set KEY=VERSION] Security updates: newer images, OS packages, rebuild
+    watchdog [status|info|rotate-key|logs]  Agent for the fleet panel (Tailscale only)
     doctor                         Diagnose configuration and runtime problems
     update [--check]               Update dock, scripts and compose files from upstream
     help [command] | version
@@ -182,6 +185,36 @@ dock autodeploy <command>
     ./dock deploy. Repeated problems (fetch failing, diverged checkout) are
     logged once. AUTODEPLOY=false in .env hides the hint shown by deploy.
     Anyone who can push to BRANCH deploys to this server: protect the branch.
+EOF
+        ;;
+        patch) cat <<'EOF'
+dock patch [-y|--yes] [--set KEY=VERSION]
+    Security updates for staging/production, without pulling the app's code:
+      1. pull newer builds of the service images (same tags)
+      2. rebuild the app image on the current base image, with the Debian
+         packages upgraded (PHP extensions stay cached unless the base changed)
+      3. restart what changed, migrate, rebuild caches (as ./dock deploy --skip-pull)
+    --set KEY=VERSION   Also move one image to a newer release of the same line and
+                        save it in .env, e.g. --set PHP_VERSION=8.5.14. Saved only
+                        once the new images are there. Changing line (PHP 8 to 9,
+                        PostgreSQL 18 to 19, MariaDB 11.8 to 12) is refused.
+    Later deploys keep the upgraded packages (date in .git/dock/patch-stamp).
+EOF
+        ;;
+        watchdog) cat <<'EOF'
+dock watchdog <command>
+    Small container started with production stacks: the fleet panel reads versions
+    and pending updates from it, and runs deploy, patch, restart and host upgrades.
+    It listens on the server's Tailscale address only and needs a key. Without
+    Tailscale it is not started. WATCHDOG=false in .env turns it off.
+
+    status        Container, address, image
+    info          Connection string for the panel (dockwatch://...)
+    rotate-key    New key, effective at once: update the panel afterwards
+    logs [-f]     Container logs
+
+    The key is equivalent to root on this server. It is stored in
+    .git/dock/watchdog.key (0600), never in .env.
 EOF
         ;;
         db|db:dump|db:restore) cat <<'EOF'
@@ -312,6 +345,8 @@ start_stack_steps() {
 _build_image() {
     if [[ "$1" == "true" ]]; then
         compose build --pull --no-cache app
+    elif [[ -n "${DOCK_PATCH:-}" ]]; then
+        compose build --pull app
     else
         compose build app
     fi
@@ -373,6 +408,7 @@ start_stack() {
     if _needs_build "$build" "$no_cache"; then
         run_step "Building image $(app_image)" _build_image "$no_cache" || return 1
     fi
+    [[ -n "${DOCK_PATCH:-}" ]] && patch_persist
     run_step "Starting containers" _start_containers || return 1
     check_uid_match
     if _needs_composer; then
@@ -451,6 +487,7 @@ cmd_start() {
     print_header "${APP_NAME:-$CONTAINER_NAME}"
     print_env_summary
     run_preflight_checks || return 1
+    watchdog_ensure
     print_nl
 
     ui_cursor_hide
@@ -481,6 +518,7 @@ cmd_restart() {
     print_header "${APP_NAME:-$CONTAINER_NAME}"
     print_env_summary
     run_preflight_checks || return 1
+    watchdog_ensure
     print_nl
     ui_cursor_hide
     steps_begin $(( $(start_stack_steps "$build" false) + 1 ))
@@ -898,6 +936,8 @@ _deploy_prepare_host() {
         print_warning "Generated APP_KEY (keep a copy: losing it makes encrypted data unreadable)"
     fi
 
+    watchdog_ensure
+
     # .env holds secrets: owner-only, owned by the container user (it is
     # bind-mounted read-only into the app container).
     chmod 600 "$env_file"
@@ -1015,7 +1055,7 @@ _deploy_migrate() {
 
 deploy_run() {
     local backup="$1" failed=0 total started="${DOCK_DEPLOY_STARTED:-$(date +%s)}"
-    local sync_assets=false do_backup=false caches_ok=true
+    local sync_assets=false do_backup=false caches_ok=true verb="Deploying" done_title="Deployed"
 
     if ! is_local_env && [[ "$SERVER" == "nginx" || "$SERVER" == "caddy" ]]; then sync_assets=true; fi
     [[ "$backup" == "true" ]] && is_container_running "$(db_container)" && do_backup=true
@@ -1026,8 +1066,9 @@ deploy_run() {
     post_deploy_exists && total=$((total + 1))
     [[ "$do_backup" == "true" ]] && total=$((total + 1))
     [[ "$sync_assets" == "true" ]] && total=$((total + 1))
+    [[ -n "${DOCK_PATCH:-}" ]] && total=$((total + 1)) verb="Patching" done_title="Patched"
 
-    print_section "${ICON_PACKAGE} Deploying $(git rev-parse --short HEAD 2>/dev/null)"
+    print_section "${ICON_PACKAGE} ${verb} $(git rev-parse --short HEAD 2>/dev/null)"
     ui_cursor_hide
     steps_begin "$total"
 
@@ -1039,6 +1080,9 @@ deploy_run() {
         print_warning "Database not running yet: no backup taken"
     fi
 
+    if [[ -n "${DOCK_PATCH:-}" ]]; then
+        run_step "Pulling newer service images" _patch_pull || return 1
+    fi
     start_stack true false || return 1
 
     if [[ "$sync_assets" == "true" ]]; then
@@ -1069,14 +1113,14 @@ deploy_run() {
 
     print_container_status
     if [[ $failed -ne 0 ]]; then
-        print_box "$RED" "${RED}${BOLD}${CROSSMARK} Deployed with errors${NC}" "" "Migrations failed: the new code is live on the old schema." "Fix, then: ./dock deploy --skip-pull -y"
+        print_box "$RED" "${RED}${BOLD}${CROSSMARK} ${done_title} with errors${NC}" "" "Migrations failed: the new code is live on the old schema." "Fix, then: ./dock deploy --skip-pull -y"
         return 1
     fi
     autodeploy_record ok "$(git rev-parse HEAD 2>/dev/null)" "$([[ -n "${DOCK_AUTODEPLOY:-}" ]] && echo auto || echo manual)"
     if [[ "$caches_ok" == "true" ]]; then
-        print_done_box "Deployed" $(( $(date +%s) - started )) ok "Release|$(deploy_release_summary)" "Post-deploy|${hook_status}"
+        print_done_box "$done_title" $(( $(date +%s) - started )) ok "Release|$(deploy_release_summary)" "Post-deploy|${hook_status}"
     else
-        print_done_box "Deployed with warnings" $(( $(date +%s) - started )) warn \
+        print_done_box "${done_title} with warnings" $(( $(date +%s) - started )) warn \
             "Release|$(deploy_release_summary)" "Post-deploy|${hook_status}" "Warnings|a cache, project command or the post-deploy script failed, see above"
     fi
 }
@@ -1091,6 +1135,118 @@ deploy_release_summary() {
     fi
     count="$(git rev-list --count "${from}..${to}" 2>/dev/null || echo "?")"
     echo "${from} → ${to} (${count} commit$([[ "$count" == 1 ]] || echo s))"
+}
+
+# =============================================================================
+# patch
+# =============================================================================
+
+# Image versions --set may change (the watchdog has the same list).
+PATCH_VERSION_KEYS=" PHP_VERSION NODE_VERSION FRANKENPHP_VERSION MARIADB_VERSION POSTGRES_VERSION PGVECTOR_VERSION NGINX_VERSION CADDY_VERSION REDIS_VERSION MAILPIT_VERSION MEILISEARCH_VERSION PHPMYADMIN_VERSION SOKETI_VERSION GOTENBERG_VERSION WATCHDOG_VERSION "
+
+# Default of a *_VERSION variable, as written in the compose files / env.sh.
+version_default() {
+    grep -rhoE "\\$\{${1}:-[^}]+\}" "${PROJECT_ROOT}/docker/compose" "${SCRIPT_LIB_DIR}/env.sh" 2>/dev/null \
+        | head -n1 | sed -e 's/^[^-]*-//' -e 's/}$//'
+}
+
+# version_line <KEY> <value>: the part that must not change. The major number;
+# major.minor where data or index formats depend on it; for pgvector also the
+# PostgreSQL major. Fails when the value doesn't start with a number.
+version_line() {
+    local value="${2#v}" major rest
+    [[ "$value" =~ ^([0-9]+)(\.([0-9]+))? ]] || return 1
+    major="${BASH_REMATCH[1]}" rest="${BASH_REMATCH[3]}"
+    case "$1" in
+        MARIADB_VERSION|MEILISEARCH_VERSION) echo "${major}.${rest}" ;;
+        PGVECTOR_VERSION) [[ "$value" =~ -(pg[0-9]+) ]] && echo "${major}-${BASH_REMATCH[1]}" ;;
+        *) echo "$major" ;;
+    esac
+}
+
+# patch_check_set <KEY=VERSION>
+patch_check_set() {
+    local key="${1%%=*}" value="${1#*=}" current from to
+    if [[ "$1" != *=* || "$PATCH_VERSION_KEYS" != *" ${key} "* ]]; then
+        print_error "--set takes KEY=VERSION, with KEY one of:${PATCH_VERSION_KEYS}"
+        return 1
+    fi
+    if [[ ! "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+        print_error "Invalid version for ${key}"
+        return 1
+    fi
+    current="${!key:-$(version_default "$key")}"
+    from="$(version_line "$key" "$current")"
+    to="$(version_line "$key" "$value")"
+    if [[ -z "$from" || "$from" != "$to" ]]; then
+        print_error "${key}: ${current} to ${value} changes release line. Edit .env by hand after reading the upgrade notes"
+        return 1
+    fi
+}
+
+_patch_pull() {
+    local services=() s
+    while IFS= read -r s; do
+        [[ "$s" == "app" || "$s" == "watchdog" ]] || services+=("$s")
+    done < <(compose config --services)
+    if [[ ${#services[@]} -gt 0 ]]; then
+        compose pull --ignore-buildable "${services[@]}" || return 1
+    fi
+    if watchdog_enabled; then
+        docker pull "$(watchdog_image)" || print_warning "Can't pull $(watchdog_image): keeping the current watchdog"
+    fi
+    return 0
+}
+
+# Called by start_stack once the new images exist, before containers start.
+patch_persist() {
+    mkdir -p "$(dock_state_dir)" && echo "$DOCK_PATCH_STAMP" > "$(dock_state_dir)/patch-stamp"
+    [[ -n "${DOCK_PATCH_SET:-}" ]] || return 0
+    # cat, not sed -i: keeps the owner and mode of .env.
+    local env_file tmp
+    env_file="$(env_path)"
+    tmp="$(mktemp)" && cp "$env_file" "$tmp" \
+        && set_env_value "$tmp" "${DOCK_PATCH_SET%%=*}" "${DOCK_PATCH_SET#*=}" && cat "$tmp" > "$env_file" \
+        || print_warning "Can't save ${DOCK_PATCH_SET} in ${env_file}: set it by hand"
+    rm -f "$tmp"
+}
+
+cmd_patch() {
+    local set=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --set)     set="${2:-}"; [[ -n "$set" ]] || { print_error "--set needs KEY=VERSION"; return 1; }; shift ;;
+            -h|--help) show_command_help patch; return 0 ;;
+            *)         print_error "Unknown option for patch: $1"; return 1 ;;
+        esac
+        shift
+    done
+    if [[ ! -d "${PROJECT_ROOT}/.git" ]]; then
+        print_error "${PROJECT_ROOT} is not a git checkout"
+        return 1
+    fi
+    require_env deploy || return 1
+    if is_local_env; then
+        print_error "patch is for staging/production. Locally: ./dock start --build --no-cache"
+        return 1
+    fi
+    check_docker || return 1
+    if [[ -n "$set" ]]; then
+        patch_check_set "$set" || return 1
+        export "${set%%=*}=${set#*=}"
+    fi
+    acquire_lock "$(deploy_lock)" "deploy" || return 1
+
+    print_header "Patch · ${APP_NAME:-$CONTAINER_NAME}"
+    print_env_summary
+    print_kv "Code" "$(git rev-parse --short HEAD 2>/dev/null) (not pulled)"
+    [[ -n "$set" ]] && print_kv "Version" "$set"
+    confirm "Update images and OS packages, then restart what changed?" || return 1
+
+    DOCK_PATCH=1 DOCK_PATCH_SET="$set"
+    DOCK_PATCH_STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    export DOCK_PATCH_STAMP
+    deploy_run false
 }
 
 # =============================================================================
@@ -1175,6 +1331,9 @@ cmd_doctor() {
         f="$(cut -d' ' -f1,2 "$(autodeploy_state)" 2>/dev/null)"
         [[ "$f" == "failed "* ]] && _fail "Last auto-deploy of ${f#failed } failed: ./dock autodeploy logs"
     fi
+
+    print_section "Watchdog"
+    watchdog_doctor
 
     print_section "Post-deploy script"
     if post_deploy_exists; then
@@ -1379,6 +1538,8 @@ main() {
         backups|backup)     cmd_backups "${ARGS[@]}" ;;
         deploy)             cmd_deploy "${ARGS[@]}" ;;
         autodeploy)         cmd_autodeploy "${ARGS[@]}" ;;
+        patch)              cmd_patch "${ARGS[@]}" ;;
+        watchdog)           cmd_watchdog "${ARGS[@]}" ;;
         doctor)             cmd_doctor "${ARGS[@]}" ;;
         update|self-update) cmd_update "${ARGS[@]}" ;;
         install)            cmd_install "${ARGS[@]}" ;;

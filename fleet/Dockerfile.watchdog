@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+# Build from fleet/: docker build -f Dockerfile.watchdog --build-arg VERSION=0.1.0 .
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+ARG TARGETOS TARGETARCH VERSION=dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/watchdog ./cmd/watchdog
+
+# Alpine for busybox's nsenter (jobs and apt run in the host's namespaces).
+FROM alpine:3.23
+LABEL org.opencontainers.image.source=https://github.com/Murkrow02/dockerized-laravel
+RUN apk add --no-cache ca-certificates && nsenter --help >/dev/null 2>&1
+COPY --from=build /out/watchdog /usr/local/bin/watchdog
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s CMD ["watchdog", "--healthcheck"]
+ENTRYPOINT ["watchdog"]

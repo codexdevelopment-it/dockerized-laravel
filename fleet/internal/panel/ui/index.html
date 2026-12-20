@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Fleet</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top" hidden>
+  <a class="brand" href="#/">Fleet</a>
+  <nav><a href="#/">Servers</a><a href="#/activity">Activity</a></nav>
+  <span id="stale" role="status"></span>
+  <button id="add" type="button">Add server</button>
+  <button id="logout" type="button" class="quiet">Log out</button>
+</header>
+<main id="main" tabindex="-1"></main>
+<dialog id="dialog"></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript>The panel needs JavaScript.</noscript>
+<script src="app.js"></script>
+</body>
+</html>
