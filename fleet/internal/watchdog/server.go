@@ -129,7 +129,8 @@ func (s *Server) info() api.Info {
 			in.Capabilities = append(in.Capabilities, api.ActionLaravelUpdate)
 		}
 		if s.exec.hostActions() {
-			in.Capabilities = append(in.Capabilities, api.ActionHostUpgrade, api.ActionHostReboot)
+			in.Capabilities = append(in.Capabilities, api.ActionHostUpgrade, api.ActionHostReboot,
+				api.ActionHostRebootSchedule, api.ActionHostRebootCancel)
 		}
 	}
 	// "<ok|failed> <sha> <UTC time> [detail]", written by dock.

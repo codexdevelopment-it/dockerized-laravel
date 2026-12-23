@@ -12,7 +12,7 @@
 # No `set -e`: it misfires inside functions used in AND-OR lists. Failures are
 # handled explicitly with `|| return 1`.
 
-VERSION="3.3.0"
+VERSION="3.3.1"
 DOCK_REPO="${DOCK_REPO:-Murkrow02/dockerized-laravel}"
 DOCK_BRANCH="${DOCK_BRANCH:-main}"
 

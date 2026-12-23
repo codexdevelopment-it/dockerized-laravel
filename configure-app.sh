@@ -12,7 +12,7 @@
 
 set -eu
 
-VERSION="3.3.0"
+VERSION="3.3.1"
 REPO_URL="${DOCKERIZED_LARAVEL_REPO:-https://github.com/Murkrow02/dockerized-laravel}"
 REPO_BRANCH="${DOCKERIZED_LARAVEL_BRANCH:-main}"
 

@@ -42,7 +42,25 @@ var versionKeys = []string{
 const hostUpgrade = `set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o DPkg::Lock::Timeout=600 update
-apt-get -o DPkg::Lock::Timeout=600 -y -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade`
+apt-get -o DPkg::Lock::Timeout=600 -y -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
+[ -n "$1" ] || exit 0
+if [ -e /run/reboot-required ]; then ` + scheduleReboot + `; else echo "No reboot needed"; fi`
+
+// $1 is a Unix time: shutdown wants the host's own clock. A second call
+// replaces the first; systemd keeps it in /run, so a reboot clears it.
+const scheduleReboot = `shutdown -r "$(date -d "@$1" +%H:%M)"`
+
+// rebootTime turns At into the Unix time for scheduleReboot.
+func rebootTime(at string) (string, error) {
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return "", errors.New("at must be an RFC 3339 time")
+	}
+	if d := time.Until(t); d < time.Minute || d >= 24*time.Hour {
+		return "", errors.New("at must be within the next 24 hours")
+	}
+	return strconv.FormatInt(t.Unix(), 10), nil
+}
 
 // resolve turns a request into a fixed argv.
 func (s *Server) resolve(r api.JobRequest) (argv []string, root bool, err error) {
@@ -51,6 +69,9 @@ func (s *Server) resolve(r api.JobRequest) (argv []string, root bool, err error)
 	}
 	if (r.Key != "" || r.Value != "") && r.Action != api.ActionSetVersion {
 		return bad("%s takes no key/value", r.Action)
+	}
+	if r.At != "" && r.Action != api.ActionHostUpgrade && r.Action != api.ActionHostRebootSchedule {
+		return bad("%s takes no time", r.Action)
 	}
 	dock := []string{filepath.Join(s.cfg.ProjectRoot, "dock"), "-v", "-e", s.cfg.EnvFile}
 	lock := []string{"flock", "-w", "1800", "/run/lock/dock-host.lock"}
@@ -79,12 +100,24 @@ func (s *Server) resolve(r api.JobRequest) (argv []string, root bool, err error)
 			return bad("value is not an image version")
 		}
 		return append(dock, "patch", "-y", "--set", r.Key+"="+r.Value), false, nil
-	case api.ActionHostUpgrade, api.ActionHostReboot:
+	case api.ActionHostUpgrade, api.ActionHostReboot, api.ActionHostRebootSchedule, api.ActionHostRebootCancel:
 		if !s.exec.hostActions() {
 			return bad("%s is not available on this host", r.Action)
 		}
-		if r.Action == api.ActionHostUpgrade {
-			return append(lock, "/bin/bash", "-c", hostUpgrade), true, nil
+		if r.Action == api.ActionHostRebootCancel {
+			return []string{"shutdown", "-c"}, true, nil
+		}
+		at := ""
+		if r.At != "" || r.Action == api.ActionHostRebootSchedule {
+			if at, err = rebootTime(r.At); err != nil {
+				return bad("%v", err)
+			}
+		}
+		switch r.Action {
+		case api.ActionHostUpgrade:
+			return append(lock, "/bin/bash", "-c", hostUpgrade, "host-upgrade", at), true, nil
+		case api.ActionHostRebootSchedule:
+			return []string{"/bin/bash", "-c", scheduleReboot, "reboot", at}, true, nil
 		}
 		if r.Confirm == "" || r.Confirm != s.hostname() {
 			return bad("confirm must repeat the hostname")

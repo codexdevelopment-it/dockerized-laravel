@@ -79,6 +79,7 @@ func (h *hostProbe) snapshot(ctx context.Context, fresh bool) api.Host {
 	if _, err := os.Stat(h.s.exec.path("/run/reboot-required")); err == nil {
 		out.RebootRequired = true
 	}
+	out.RebootAt = parseShutdown(h.read("/run/systemd/shutdown/scheduled"))
 	confs, _ := filepath.Glob(h.s.exec.path("/etc/apt/apt.conf.d") + "/*")
 	for _, c := range confs {
 		if b, err := os.ReadFile(c); err == nil && unattendedRe.Match(b) {
@@ -94,6 +95,28 @@ func (h *hostProbe) snapshot(ctx context.Context, fresh bool) api.Host {
 	up, _ := strconv.ParseFloat(firstField(h.read("/proc/uptime")), 64)
 	out.UptimeSeconds = int64(up)
 	return out
+}
+
+// parseShutdown reads systemd's record of a scheduled shutdown (USEC=, MODE=).
+func parseShutdown(s string) *time.Time {
+	var at *time.Time
+	reboot := false
+	for line := range strings.Lines(s) {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch k {
+		case "USEC":
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+				t := time.UnixMicro(n).UTC()
+				at = &t
+			}
+		case "MODE":
+			reboot = v == "reboot"
+		}
+	}
+	if !reboot {
+		return nil
+	}
+	return at
 }
 
 func firstField(s string) string { f, _, _ := strings.Cut(s, " "); return f }

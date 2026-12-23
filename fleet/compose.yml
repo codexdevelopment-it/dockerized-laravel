@@ -3,12 +3,12 @@ name: dock-panel
 
 services:
   panel:
-    image: '${PANEL_IMAGE:-ghcr.io/codexdevelopment-it/dock-panel}:${PANEL_VERSION:-0.3.0}'
+    image: '${PANEL_IMAGE:-ghcr.io/codexdevelopment-it/dock-panel}:${PANEL_VERSION:-0.3.1}'
     build:
       context: .
       dockerfile: Dockerfile.panel
       args:
-        VERSION: '${PANEL_VERSION:-0.3.0}'
+        VERSION: '${PANEL_VERSION:-0.3.1}'
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

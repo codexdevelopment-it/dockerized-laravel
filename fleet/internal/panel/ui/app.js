@@ -66,6 +66,8 @@ const ACTIONS = {
   restart: { label: 'Restart', text: 'Recreate every container. The app is offline for a few seconds.' },
   'set-version': { label: 'Update', text: 'Save the new version in .env, patch and restart.' },
   'host-upgrade': { label: 'Upgrade packages', text: 'Run apt upgrade on the host. If Docker is upgraded, every container on it restarts.' },
+  'host-reboot-schedule': { label: 'Schedule reboot', text: 'Reboot the host at the chosen time. Every app on it is offline for a minute or two.' },
+  'host-reboot-cancel': { label: 'Cancel reboot', text: 'The host is not rebooted. If an upgrade needs it, it keeps waiting for one.' },
   'host-reboot': { label: 'Reboot', text: 'Reboot the host. Every app on it is offline until it is back.' },
 };
 const actionName = (j) => `${(ACTIONS[j.action] || {}).label || j.action}${j.key ? ` ${j.key.replace('_VERSION', '')} ${j.value}` : ''}`;
@@ -189,7 +191,7 @@ function ask({ title, text, confirm, danger, fields = [], extra = [] }) {
     const form = h('form', {
       onsubmit: (e) => { e.preventDefault(); answer = Object.fromEntries(new FormData(form)); d.close(); },
     }, h('h2', {}, title), text && h('p', {}, text), extra,
-    fields.map((f) => h('label', {}, f.label, h('input', { name: f.name, type: f.type || 'text', required: !f.optional, autocomplete: 'off', pattern: f.pattern, placeholder: f.placeholder }))),
+    fields.map((f) => h('label', {}, f.label, h('input', { name: f.name, type: f.type || 'text', required: !f.optional, autocomplete: 'off', pattern: f.pattern, placeholder: f.placeholder, value: f.value }))),
     h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'), ok));
     // Answers once closed: the caller may open another dialog right away.
     d.onclose = () => resolve(answer);
@@ -198,6 +200,17 @@ function ask({ title, text, confirm, danger, fields = [], extra = [] }) {
   });
 }
 
+// The next time the clock here shows hh:mm, whatever the server's time zone.
+function nextTime(hhmm) {
+  const [hours, minutes] = hhmm.split(':').map(Number);
+  const t = new Date();
+  t.setHours(hours, minutes, 0, 0);
+  if (t - Date.now() < 2 * 60000) t.setDate(t.getDate() + 1);
+  return t.toISOString();
+}
+const rebootTime = () => localStorage.getItem('reboot-time') || '03:00';
+const dateTime = (t) => new Date(t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
 
 const run = attempt(async (s, req) => {
@@ -205,14 +218,23 @@ const run = attempt(async (s, req) => {
   const info = s.snapshot.info;
   const host = req.action.startsWith('host-');
   const on = host ? info.hostname : s.name;
+  const fields = [];
+  if (req.action === 'host-reboot') fields.push({ name: 'confirm', label: `Type ${info.hostname} to confirm`, pattern: escapeRe(info.hostname) });
+  if (req.action === 'host-reboot-schedule') fields.push({ name: 'time', type: 'time', label: 'Reboot at (your time)', value: rebootTime() });
+  if (req.action === 'host-upgrade' && can(s, 'host-reboot-schedule')) fields.push({ name: 'time', type: 'time', optional: true, label: 'If a reboot is needed, do it at (your time). Leave empty to not reboot', value: rebootTime() });
   const answer = await ask({
     title: `${actionName(req)} on ${on}`,
     text: a.text,
     confirm: actionName(req),
     danger: req.action === 'host-reboot',
-    fields: req.action === 'host-reboot' ? [{ name: 'confirm', label: `Type ${info.hostname} to confirm`, pattern: escapeRe(info.hostname) }] : [],
+    fields,
   });
   if (!answer) return;
+  if (answer.time) {
+    localStorage.setItem('reboot-time', answer.time);
+    answer.at = nextTime(answer.time);
+  }
+  delete answer.time;
   const job = await call('POST', `/api/servers/${s.id}/jobs`, { ...req, ...answer });
   toast(`${actionName(req)} started on ${on}`);
   await load();
@@ -386,7 +408,7 @@ function dropletSection(key, list) {
       h('a', { href: `#/host/${encodeURIComponent(key)}` }, hostName(list)),
       host && h('span', { class: 'dim' }, host.os),
       host && h('span', { class: host.disk_free / host.disk_total < 0.1 ? 'security' : 'dim' }, `${gib(host.disk_free)} disk free`),
-      hostItems.map((u) => h('span', { class: u.severity }, u.title.replace('Host: ', '')))),
+      hostItems.map((u) => h('span', { class: u.severity }, u.kind === 'reboot' && host && host.reboot_at ? `reboot ${dateTime(host.reboot_at)}` : u.title.replace('Host: ', '')))),
     h('div', { class: 'scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['', 'App', 'State', 'Server', 'PHP', 'FrankenPHP', 'Laravel', 'Database', 'Updates', 'Last deploy'].map((t, i) => h('th', { scope: 'col', class: i ? null : 'pick' }, t || h('span', { 'aria-hidden': 'true' }))))),
       h('tbody', {}, list.map((s) => {
@@ -526,8 +548,10 @@ function hostPage(key) {
     return [
       h('div', { class: 'bar' }, h('h1', {}, hostName([s])),
         h('button', { type: 'button', class: 'push', disabled: !can(s, 'host-reboot'), onclick: () => run(s, { action: 'host-reboot' }) }, 'Reboot'),
+        h('button', { type: 'button', disabled: !can(s, 'host-reboot-schedule'), onclick: () => run(s, { action: 'host-reboot-schedule' }) }, 'Schedule reboot'),
         h('button', { type: 'button', class: 'main', disabled: !can(s, 'host-upgrade'), onclick: () => run(s, { action: 'host-upgrade' }) }, 'Upgrade packages')),
       offlineNotice(s),
+      o && o.reboot_at && h('p', { class: 'alert notice' }, `Reboot scheduled for ${dateTime(o.reboot_at)}. `, h('button', { type: 'button', disabled: !can(s, 'host-reboot-cancel'), onclick: () => run(s, { action: 'host-reboot-cancel' }) }, 'Cancel reboot')),
       o && h('dl', { class: 'facts' },
         fact('Apps', apps().flatMap((a, i) => [i ? ', ' : '', h('a', { href: `#/app/${a.id}` }, a.name)])),
         fact('System', o.os), fact('Kernel', kernel), fact('Docker', o.docker), fact('Tailscale', o.tailscale),

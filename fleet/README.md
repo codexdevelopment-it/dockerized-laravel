@@ -83,11 +83,16 @@ Paste it in **Add server**. After `./dock watchdog rotate-key`, add the new stri
 | Restart | `./dock restart` |
 | Upgrade packages | `apt-get update && apt-get upgrade` as root, edited config files kept |
 | Reboot | `systemctl reboot`, after typing the hostname |
+| Schedule reboot, Cancel reboot | `shutdown -r HH:MM` within 24 hours, `shutdown -c` |
 
-Jobs are transient systemd units (`dock-job-<id>`) run as the owner of the checkout, or root for the last two.
+Jobs are transient systemd units (`dock-job-<id>`) run as the owner of the checkout, or root for the host ones.
 They are not children of the watchdog, so they go on when a deploy replaces it. Log and result are in
 `.git/dock/watchdog/jobs/` (last 50). One job per project at a time; host actions also queue across the projects of a
 server. Without systemd the watchdog is read-only.
+
+**Upgrade packages** asks for a reboot time, 03:00 at first and then the last one used: if the upgrade leaves the server
+waiting for a reboot, it is scheduled for then. The time is the browser's, converted for the server. The host page shows a
+scheduled reboot and can cancel it.
 
 ## AI agents (MCP)
 

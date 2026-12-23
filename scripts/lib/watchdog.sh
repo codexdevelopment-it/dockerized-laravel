@@ -25,7 +25,7 @@ source "${SCRIPT_LIB_DIR}/colors.sh"
 source "${SCRIPT_LIB_DIR}/utils.sh"
 source "${SCRIPT_LIB_DIR}/env.sh"
 
-WATCHDOG_DEFAULT_VERSION="0.3.0"
+WATCHDOG_DEFAULT_VERSION="0.3.1"
 WATCHDOG_FIRST_PORT=9700
 
 watchdog_key_file()  { echo "$(dock_state_dir)/watchdog.key"; }

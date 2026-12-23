@@ -16,6 +16,9 @@ const (
 	ActionLaravelUpdate = "laravel-update"
 	ActionHostUpgrade   = "host-upgrade"
 	ActionHostReboot    = "host-reboot"
+	// Reboot later, at JobRequest.At, and take that back.
+	ActionHostRebootSchedule = "host-reboot-schedule"
+	ActionHostRebootCancel   = "host-reboot-cancel"
 )
 
 // Job states.
@@ -115,24 +118,25 @@ type Updates struct {
 }
 
 type Host struct {
-	HostID             string    `json:"host_id"`
-	Hostname           string    `json:"hostname"`
-	OS                 string    `json:"os"`
-	KernelRunning      string    `json:"kernel_running"`
-	KernelInstalled    string    `json:"kernel_installed,omitempty"`
-	Docker             string    `json:"docker"`
-	Tailscale          string    `json:"tailscale,omitempty"`
-	Packages           []Package `json:"packages"`
-	PackagesCheckedAt  string    `json:"packages_checked_at,omitempty"`
-	RebootRequired     bool      `json:"reboot_required"`
-	UnattendedUpgrades bool      `json:"unattended_upgrades"`
-	DiskTotal          uint64    `json:"disk_total"`
-	DiskFree           uint64    `json:"disk_free"`
-	MemTotal           uint64    `json:"mem_total"`
-	MemAvailable       uint64    `json:"mem_available"`
-	Load1              float64   `json:"load1"`
-	UptimeSeconds      int64     `json:"uptime_seconds"`
-	PublicIPs          []string  `json:"public_ips"`
+	HostID             string     `json:"host_id"`
+	Hostname           string     `json:"hostname"`
+	OS                 string     `json:"os"`
+	KernelRunning      string     `json:"kernel_running"`
+	KernelInstalled    string     `json:"kernel_installed,omitempty"`
+	Docker             string     `json:"docker"`
+	Tailscale          string     `json:"tailscale,omitempty"`
+	Packages           []Package  `json:"packages"`
+	PackagesCheckedAt  string     `json:"packages_checked_at,omitempty"`
+	RebootRequired     bool       `json:"reboot_required"`
+	RebootAt           *time.Time `json:"reboot_at,omitempty"`
+	UnattendedUpgrades bool       `json:"unattended_upgrades"`
+	DiskTotal          uint64     `json:"disk_total"`
+	DiskFree           uint64     `json:"disk_free"`
+	MemTotal           uint64     `json:"mem_total"`
+	MemAvailable       uint64     `json:"mem_available"`
+	Load1              float64    `json:"load1"`
+	UptimeSeconds      int64      `json:"uptime_seconds"`
+	PublicIPs          []string   `json:"public_ips"`
 }
 
 type JobRequest struct {
@@ -140,6 +144,9 @@ type JobRequest struct {
 	// set-version
 	Key   string `json:"key,omitempty"`
 	Value string `json:"value,omitempty"`
+	// host-reboot-schedule: when, RFC 3339, within 24 hours. host-upgrade: the
+	// same, only if the upgrade leaves the host waiting for a reboot.
+	At string `json:"at,omitempty"`
 	// host-reboot: must repeat the hostname
 	Confirm string `json:"confirm,omitempty"`
 }

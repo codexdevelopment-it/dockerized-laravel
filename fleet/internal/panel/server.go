@@ -431,7 +431,7 @@ func (p *Panel) handleStartJob(w http.ResponseWriter, r *http.Request, s server)
 func (p *Panel) startJob(ctx context.Context, who string, s server, in api.JobRequest) (api.Job, error) {
 	var j api.Job
 	// Logged before it runs: an action must never go unrecorded.
-	if err := p.st.audit(who, in.Action, s.Name, strings.TrimSpace(in.Key+" "+in.Value)); err != nil {
+	if err := p.st.audit(who, in.Action, s.Name, strings.Join(strings.Fields(in.Key+" "+in.Value+" "+in.At), " ")); err != nil {
 		return j, &apiError{http.StatusInternalServerError, err.Error()}
 	}
 	if err := p.cl.json(ctx, s, "POST", "/v1/jobs", in, &j); err != nil {

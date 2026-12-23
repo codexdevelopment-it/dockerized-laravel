@@ -370,6 +370,39 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestScheduledReboot(t *testing.T) {
+	s := newTestServer(t, "")
+	s.exec = hostActionsExec{directExec{}}
+	in := func(d time.Duration) string { return time.Now().Add(d).UTC().Format(time.RFC3339) }
+	for _, r := range []api.JobRequest{
+		{Action: "host-reboot-schedule"}, {Action: "host-reboot-schedule", At: "03:00"},
+		{Action: "host-reboot-schedule", At: in(-time.Hour)}, {Action: "host-reboot-schedule", At: in(25 * time.Hour)},
+		{Action: "host-upgrade", At: "$(id)"}, {Action: "deploy", At: in(time.Hour)}, {Action: "host-reboot-cancel", At: in(time.Hour)},
+	} {
+		if _, _, err := s.resolve(r); !errors.Is(err, errBadJob) {
+			t.Errorf("%+v accepted (%v)", r, err)
+		}
+	}
+	at := time.Now().Add(5 * time.Hour).Truncate(time.Second)
+	for _, action := range []string{"host-upgrade", "host-reboot-schedule"} {
+		argv, root, err := s.resolve(api.JobRequest{Action: action, At: at.Format(time.RFC3339)})
+		if err != nil || !root || argv[len(argv)-1] != fmt.Sprint(at.Unix()) {
+			t.Errorf("%s: %v %v %v", action, argv, root, err)
+		}
+	}
+	if argv, _, err := s.resolve(api.JobRequest{Action: "host-upgrade"}); err != nil || argv[len(argv)-1] != "" {
+		t.Errorf("upgrade without reboot: %v %v", argv, err)
+	}
+	if got := parseShutdown("USEC=1766458800000000\nWARN_WALL=1\nMODE=reboot\n"); got == nil || got.Unix() != 1766458800 {
+		t.Errorf("scheduled: %v", got)
+	}
+	for _, in := range []string{"", "USEC=1766458800000000\nMODE=poweroff\n", "MODE=reboot\n"} {
+		if got := parseShutdown(in); got != nil {
+			t.Errorf("%q: %v", in, got)
+		}
+	}
+}
+
 type hostActionsExec struct{ directExec }
 
 func (hostActionsExec) hostActions() bool { return true }

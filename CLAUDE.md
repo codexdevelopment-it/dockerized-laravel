@@ -101,7 +101,7 @@ docker/
   Composer runs with `--no-scripts --no-plugins` and without `.env`; the test build uses another `CONTAINER_NAME`,
   so it can't replace the image in use.
 - MCP (`fleet/internal/panel/mcp.go`): agents use panel tokens, never watchdog keys; read-only tokens get a server
-  without `run_action`. `agentActions` leaves `host-reboot` out on purpose.
+  without `run_action`. `agentActions` leaves `host-reboot` and `host-reboot-schedule` out on purpose.
 - `*_VERSION` keys accepted by `patch --set` are listed in `PATCH_VERSION_KEYS` (dock) and `versionKeys`
   (`jobs.go`); image to variable mapping is `imageRules` (`updates.go`). Keep them in sync with the compose files.
 - `.git/dock/patch-stamp` must reach every build (`DOCK_PATCH_STAMP`): without it a deploy after `dock patch`

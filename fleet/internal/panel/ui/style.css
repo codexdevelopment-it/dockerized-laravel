@@ -76,6 +76,7 @@ tr.security, tr.patch { color: inherit; }
 .tag.solid { background: var(--security); border-color: var(--security); color: #2b0d0a; font-weight: 600; }
 
 .alert { border-left: 4px solid var(--security); background: var(--deck); padding: .6rem .9rem; margin: 1rem 0; }
+.alert.notice { border-color: var(--patch); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .7rem 2rem; margin: 1rem 0; }
 .facts dt { color: var(--dim); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 summary { cursor: pointer; }
