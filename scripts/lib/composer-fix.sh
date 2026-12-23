@@ -2,6 +2,7 @@
 # =============================================================================
 # ./dock composer-fix: update composer.lock to get rid of the packages with known
 # vulnerabilities, check that the image builds, push the result to a new branch.
+# --laravel: only laravel/framework and what it needs, never a new major version.
 #
 # The running app and the checkout are never touched: everything happens in a
 # git worktree of origin/BRANCH under .git/dock/. composer.json doesn't change,
@@ -54,7 +55,20 @@ $major = array_filter($changed, fn($p) => isset($o[$p], $n[$p]) && $line($o[$p])
 if ($major) { echo "\nNew major versions, check these first:\n"; foreach ($major as $p) { echo "- $p {$o[$p]} to {$n[$p]}\n"; } }
 echo "\nFixed:\n";
 foreach ($a as $p => $l) { if (!isset($b[$p])) { echo "- $p ", $o[$p] ?? "?", isset($n[$p]) ? " to {$n[$p]}" : " removed", " (", count($l), count($l) === 1 ? " advisory" : " advisories", ")\n"; } }
-if ($b) { echo "\nStill vulnerable (no fixed version allowed by composer.json):\n"; foreach ($b as $p => $l) { echo "- $p ", $n[$p] ?? "?", "\n"; } }'
+if ($b) { echo "\nStill vulnerable (", $argv[1], "):\n"; foreach ($b as $p => $l) { echo "- $p ", $n[$p] ?? "?", "\n"; } }'
+
+# stdin: lock before, lock after, one base64 line each. Prints the versions of
+# Laravel, before and after; fails when a package moved to a new major version.
+# shellcheck disable=SC2016 # PHP, not shell
+_CFIX_LARAVEL='[$old, $new] = array_map(fn($l) => json_decode(base64_decode($l), true), file("php://stdin"));
+$ver = function ($lock) { $v = []; foreach (["packages", "packages-dev"] as $k) { foreach ($lock[$k] ?? [] as $p) { $v[$p["name"]] = ltrim($p["version"], "v"); } } return $v; };
+$line = function ($v) { $p = explode(".", $v); return $p[0] === "0" ? "0." . ($p[1] ?? "") : $p[0]; };
+$o = $ver($old); $n = $ver($new); $l = "laravel/framework";
+if (!isset($o[$l], $n[$l])) { fwrite(STDERR, "laravel/framework is not in composer.lock\n"); exit(1); }
+$major = array_filter(array_keys($o), fn($p) => isset($n[$p]) && $line($o[$p]) !== $line($n[$p]));
+foreach ($major as $p) { fwrite(STDERR, "$p {$o[$p]} to {$n[$p]} is a new major version\n"); }
+if ($major) { exit(1); }
+echo $o[$l], " ", $n[$l], "\n";'
 
 # _cfix_audit <file>: saves the audit of composer.lock and prints how many
 # packages are vulnerable. composer exits with non-zero when it finds some, so
@@ -98,6 +112,18 @@ _cfix_check() {
     step_note "${_CFIX_BEFORE} vulnerable package(s)"
 }
 
+# _cfix_report <why some are still vulnerable>
+_cfix_report() {
+    local dir f
+    dir="$(composer_fix_dir)"
+    for f in before after lock-before lock-after; do
+        base64 < "${dir}.${f}" | tr -d '\n'
+        echo
+    done > "${dir}.input"
+    _cfix_run php -r "$_CFIX_REPORT" -- "$1" < "${dir}.input" > "${dir}.report" || return 1
+    cat "${dir}.report"
+}
+
 # From the smallest change to the largest; keeps the best result.
 _cfix_update() {
     local dir mode left packages=() p args
@@ -129,14 +155,29 @@ _cfix_update() {
         return 1
     fi
     cp "${dir}.lock-after" "${dir}/composer.lock" || return 1
-    local f
-    for f in before after lock-before lock-after; do
-        base64 < "${dir}.${f}" | tr -d '\n'
-        echo
-    done > "${dir}.input"
-    _cfix_run php -r "$_CFIX_REPORT" < "${dir}.input" > "${dir}.report" || return 1
-    cat "${dir}.report"
+    _cfix_report "no fixed version allowed by composer.json" || return 1
     step_note "${_CFIX_AFTER} vulnerable package(s) left"
+}
+
+# Laravel and its dependencies, changing as little as possible.
+_cfix_update_laravel() {
+    local dir versions f args
+    dir="$(composer_fix_dir)"
+    cp "${dir}/composer.lock" "${dir}.lock-before" || return 1
+    args=(update laravel/framework --with-dependencies --minimal-changes --no-install --no-scripts --no-plugins --no-progress --no-audit)
+    # composer refuses vulnerable versions: allow those with no fix yet.
+    _cfix_run composer "${args[@]}" || _cfix_run composer "${args[@]}" --no-security-blocking || return 1
+    cp "${dir}/composer.lock" "${dir}.lock-after" || return 1
+    versions="$(for f in lock-before lock-after; do base64 < "${dir}.${f}" | tr -d '\n'; echo; done | _cfix_run php -r "$_CFIX_LARAVEL")" \
+        || { echo "This update needs more than a minor version: do it in the project"; return 1; }
+    _CFIX_FROM="${versions% *}" _CFIX_TO="${versions#* }"
+    if [[ "$_CFIX_FROM" == "$_CFIX_TO" ]]; then
+        step_note "Laravel ${_CFIX_FROM}, nothing newer"
+        return 0
+    fi
+    _CFIX_AFTER="$(_cfix_audit "${dir}.after")" || return 1
+    _cfix_report "not part of this update" || return 1
+    step_note "Laravel ${_CFIX_FROM} to ${_CFIX_TO}"
 }
 
 # Same build as a deploy (composer install, package discovery, assets, views)
@@ -157,10 +198,11 @@ _cfix_build() (
 )
 
 _cfix_push() {
-    local branch="$1" dir id=()
+    local branch="$1" dir id=() title="Update Composer packages with known vulnerabilities"
+    [[ -n "$_CFIX_TO" ]] && title="Update Laravel to ${_CFIX_TO}"
     dir="$(composer_fix_dir)"
     git config user.email >/dev/null || id=(-c user.name=dock -c user.email=dock@localhost)
-    { echo "Update Composer packages with known vulnerabilities"; echo; cat "${dir}.report"; } > "${dir}.message"
+    { echo "$title"; echo; cat "${dir}.report"; } > "${dir}.message"
     git -C "$dir" add composer.lock || return 1
     # Hooks of the project are made for developers' machines.
     git -C "$dir" -c core.hooksPath=/dev/null "${id[@]+"${id[@]}"}" commit -q -F "${dir}.message" -- composer.lock || return 1
@@ -176,9 +218,10 @@ _cfix_push() {
 # -----------------------------------------------------------------------------
 
 cmd_composer_fix() {
-    local base branch started rc
+    local base branch started rc laravel=false what="Update composer.lock"
     case "${1:-}" in
         "") ;;
+        --laravel) laravel=true what="Update Laravel within its major version" ;;
         -h|--help) show_command_help composer-fix; return 0 ;;
         *) print_error "Unknown option for composer-fix: $1"; return 1 ;;
     esac
@@ -200,20 +243,22 @@ cmd_composer_fix() {
     acquire_lock "$(deploy_lock)" "deploy" || return 1
 
     base="${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}"
-    branch="security/composer-$(date -u +%Y-%m-%d-%H%M%S)"
+    branch="security/$([[ "$laravel" == "true" ]] && echo laravel || echo composer)-$(date -u +%Y-%m-%d-%H%M%S)"
     print_header "Composer fix · ${APP_NAME:-$CONTAINER_NAME}"
     print_kv "From" "origin/${base}"
     print_kv "New branch" "$branch"
     print_info "The running app and ${base} are not changed"
-    confirm "Update composer.lock and push it to the new branch?" || return 1
+    confirm "${what} and push it to the new branch?" || return 1
 
     started="$(date +%s)"
     export GIT_TERMINAL_PROMPT=0
     steps_begin 5
-    _cfix_steps "$base" "$branch"
+    _cfix_steps "$base" "$branch" "$laravel"
     rc=$?
     ui_cursor_show
-    if [[ $rc -eq 0 && "$_CFIX_BEFORE" == "0" ]]; then
+    if [[ $rc -eq 0 && -z "$_CFIX_COMMIT" && "$laravel" == "true" ]]; then
+        print_success "Laravel ${_CFIX_FROM} is the newest version composer.json allows: nothing to do"
+    elif [[ $rc -eq 0 && -z "$_CFIX_COMMIT" ]]; then
         print_success "No known vulnerabilities in composer.lock: nothing to do"
     elif [[ $rc -eq 0 ]]; then
         _is_quiet || { print_nl; cat "$(composer_fix_dir).report"; }
@@ -227,12 +272,17 @@ cmd_composer_fix() {
 }
 
 _cfix_steps() {
-    _CFIX_BEFORE="" _CFIX_AFTER="" _CFIX_COMMIT="" _CFIX_LINK=""
+    _CFIX_BEFORE="" _CFIX_AFTER="" _CFIX_COMMIT="" _CFIX_LINK="" _CFIX_FROM="" _CFIX_TO=""
     ui_cursor_hide
     run_step "Preparing a copy of origin/$1, checking write access" _cfix_prepare "$1" "$2" || return 1
     run_step "Looking for known vulnerabilities" _cfix_check || return 1
-    [[ "$_CFIX_BEFORE" == "0" ]] && return 0
-    run_step "Updating composer.lock" _cfix_update || return 1
+    if [[ "$3" == "true" ]]; then
+        run_step "Updating Laravel in composer.lock" _cfix_update_laravel || return 1
+        [[ "$_CFIX_FROM" == "$_CFIX_TO" ]] && return 0
+    else
+        [[ "$_CFIX_BEFORE" == "0" ]] && return 0
+        run_step "Updating composer.lock" _cfix_update || return 1
+    fi
     run_step "Building the app image with it (not started)" _cfix_build || return 1
     run_step "Pushing $2" _cfix_push "$2"
 }

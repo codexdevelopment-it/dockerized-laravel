@@ -31,6 +31,7 @@ scripts/lib/
   watchdog.sh            ./dock watchdog: key, port, Tailscale address, image; adds compose/watchdog.yml.
                          Uses dock's dock_state_dir / env_path / short_path / cmd_logs.
   composer-fix.sh        ./dock composer-fix: composer.lock without known vulnerabilities, pushed to a new branch.
+                         --laravel: only Laravel, refused when any package would change major version.
                          Uses dock's require_env / deploy_lock / print_done_box.
 scripts/dev/             toolkit-only dev tools (not copied into projects)
 fleet/                   Go module, never copied into projects: cmd/watchdog (agent, one per stack),

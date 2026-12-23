@@ -12,8 +12,10 @@ const (
 	ActionSetVersion = "set-version"
 	// ActionComposerFix pushes a branch with a new composer.lock; the app stays.
 	ActionComposerFix = "composer-fix"
-	ActionHostUpgrade = "host-upgrade"
-	ActionHostReboot  = "host-reboot"
+	// ActionLaravelUpdate does the same for Laravel only, minor versions.
+	ActionLaravelUpdate = "laravel-update"
+	ActionHostUpgrade   = "host-upgrade"
+	ActionHostReboot    = "host-reboot"
 )
 
 // Job states.
@@ -31,6 +33,7 @@ const (
 	KindVersion  = "version"  // a newer tag exists
 	KindPackages = "packages" // OS packages inside a container
 	KindComposer = "composer" // composer audit
+	KindLaravel  = "laravel"  // newer laravel/framework, same major
 	KindToolkit  = "toolkit"  // dock itself
 	KindHost     = "host"     // apt packages of the host
 	KindReboot   = "reboot"   // host waiting for a reboot

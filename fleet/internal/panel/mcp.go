@@ -34,7 +34,7 @@ const (
 var jobIDRe = regexp.MustCompile(`^[0-9A-Za-z-]{1,64}$`)
 
 var agentActions = []string{api.ActionDeploy, api.ActionPatch, api.ActionRestart, api.ActionSetVersion,
-	api.ActionComposerFix, api.ActionHostUpgrade}
+	api.ActionLaravelUpdate, api.ActionComposerFix, api.ActionHostUpgrade}
 
 const mcpInstructions = `Production Laravel apps, each a Docker stack on a server. Start with list_apps, then get_app.
 Jobs run in background: after run_action, call get_job with wait_seconds until the status is no longer "running".
@@ -87,6 +87,7 @@ func (p *Panel) mcpServer(actions bool) http.Handler {
 		s.AddTool(mcp.NewTool("run_action", mcp.WithDescription(`Start a job on an app's server. One at a time per app.
 deploy: pull the branch, rebuild, migrate, restart. patch: newer image builds and OS packages, same code.
 restart: recreate the containers. set-version: move an image to another version of the same release line, with the key and value of an update's "apply".
+laravel-update: same as composer-fix, but only Laravel and what it needs, within its major version.
 composer-fix: update composer.lock to fix vulnerable packages and push it to a new branch, for a person to test and merge; the running app and its branch don't change. The log ends with the branch and the merge request link.
 host-upgrade: apt upgrade on the host, which can restart every app on it.`),
 			appID, mcp.WithString("action", mcp.Required(), mcp.Enum(agentActions...)),
@@ -137,6 +138,7 @@ type appSummary struct {
 	SeenAt     *time.Time     `json:"seen_at,omitempty"`
 	Unhealthy  []string       `json:"unhealthy_services,omitempty"`
 	Updates    map[string]int `json:"updates_by_severity"`
+	Composer   int            `json:"vulnerable_composer_packages,omitempty"`
 	Exposed    []string       `json:"watchdog_exposed_on,omitempty"`
 	RunningJob *api.Job       `json:"running_job,omitempty"`
 }
@@ -163,7 +165,12 @@ func (p *Panel) mcpListApps(ctx context.Context, _ mcp.CallToolRequest) (*mcp.Ca
 		}
 		if sn.Updates != nil {
 			for _, u := range sn.Updates.Items {
-				a.Updates[u.Severity]++
+				// Apart, as in the web UI: they need a tested release of the app.
+				if u.Kind == api.KindComposer {
+					a.Composer++
+				} else {
+					a.Updates[u.Severity]++
+				}
 			}
 		}
 		out = append(out, a)

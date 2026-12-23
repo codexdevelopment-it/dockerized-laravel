@@ -305,6 +305,7 @@ another release line (PHP 8 to 9, PostgreSQL 18 to 19, MariaDB 11.8 to 12) are r
 
 ```bash
 ./dock composer-fix                       # new composer.lock without known vulnerabilities, on its own branch
+./dock composer-fix --laravel             # only Laravel and what it needs, no new major versions
 ```
 
 `composer-fix` copies `origin/BRANCH`, updates the vulnerable packages (everything `composer.json` allows, when they depend

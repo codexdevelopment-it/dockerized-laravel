@@ -42,7 +42,9 @@
 - `./dock composer-fix`: finds the Composer packages with known vulnerabilities, updates `composer.lock` within the
   constraints of `composer.json`, builds the image to check it and pushes a `security/composer-<date>` branch. The running
   app and `BRANCH` don't change. Also **Fix Composer** in the fleet panel and an action for agents. Needs write access to
-  the repository from the server. The panel now lists one row per vulnerable package.
+  the repository from the server. The panel lists one row per vulnerable package, in a section of its own.
+- `./dock composer-fix --laravel`, **Update Laravel** in the panel: only `laravel/framework` and the packages it needs,
+  refused when it would bring a new major version. Same branch-and-merge flow.
 - `./dock autodeploy`: continuous deployment from the host's cron. Every `AUTODEPLOY_INTERVAL` minutes
   (default 2) it fetches `origin/BRANCH` and runs `./dock deploy -y` when there are new commits.
   `enable [--every N]` checks that git can fetch without a terminal (no ssh-agent, as under cron) and

@@ -78,6 +78,7 @@ Paste it in **Add server**. After `./dock watchdog rotate-key`, add the new stri
 | Deploy | `./dock deploy -y` |
 | Patch | `./dock patch -y` |
 | Update (one image version) | `./dock patch -y --set KEY=VERSION`, same release line only |
+| Update Laravel | `./dock composer-fix --laravel -y`: the same as below for Laravel and what it needs, no new major versions |
 | Fix Composer | `./dock composer-fix -y`: pushes a branch with a new `composer.lock`, the app stays as it is |
 | Restart | `./dock restart` |
 | Upgrade packages | `apt-get update && apt-get upgrade` as root, edited config files kept |
@@ -102,7 +103,7 @@ claude mcp add --transport http dock-fleet http://100.x.y.z:8090/mcp --header "A
 | `list_apps`, `get_app` | any | Health, versions, pending updates, host, last jobs |
 | `check_updates` | any | Look for updates again |
 | `get_job` | any | Status and end of the log, can wait up to 50 s |
-| `run_action` | with actions | `deploy`, `patch`, `restart`, `set-version`, `composer-fix`, `host-upgrade` |
+| `run_action` | with actions | `deploy`, `patch`, `restart`, `set-version`, `laravel-update`, `composer-fix`, `host-upgrade` |
 
 The agent never sees a watchdog key. Rebooting is left to people. Every action is in **Activity** with the token's name.
 A token reaches every server in the panel: prefer read-only ones, and keep the client's confirmation on for `run_action`.
@@ -118,7 +119,9 @@ Every 6 hours, or with **Check for updates**:
   databases and Meilisearch (data tied to the version).
 - **OS packages** in each container. Fixable for the app image (Patch); third-party images need an upstream rebuild.
   Alpine doesn't say which are security fixes.
-- **Composer**: `composer audit`, one row per package. **Fix Composer** needs dock 3.2.0 in the project and a git
+- **Laravel**: newer release of the same major version. **Update Laravel** needs dock 3.3.0 in the project.
+- **Composer audit**: in its own section and not counted as a pending security update, because the fixes can bring new
+  major versions and need testing. One row per package. **Fix Composer** needs dock 3.2.0 in the project and a git
   credential that can push. **dock**: newer toolkit, report only.
 - **Host**: pending apt packages from the server's own lists, and reboot required.
 

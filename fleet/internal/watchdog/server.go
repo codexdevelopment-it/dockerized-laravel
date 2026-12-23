@@ -125,6 +125,9 @@ func (s *Server) info() api.Info {
 		if s.hasComposerFix() {
 			in.Capabilities = append(in.Capabilities, api.ActionComposerFix)
 		}
+		if s.hasLaravelUpdate() {
+			in.Capabilities = append(in.Capabilities, api.ActionLaravelUpdate)
+		}
 		if s.exec.hostActions() {
 			in.Capabilities = append(in.Capabilities, api.ActionHostUpgrade, api.ActionHostReboot)
 		}
@@ -147,6 +150,10 @@ func (s *Server) readProject(rel string) string {
 // hasComposerFix: the watchdog can be newer than the project's dock.
 func (s *Server) hasComposerFix() bool {
 	return s.readProject("scripts/lib/composer-fix.sh") != ""
+}
+
+func (s *Server) hasLaravelUpdate() bool {
+	return strings.Contains(s.readProject("scripts/lib/composer-fix.sh"), "--laravel)")
 }
 
 func (s *Server) dockVersion() string {

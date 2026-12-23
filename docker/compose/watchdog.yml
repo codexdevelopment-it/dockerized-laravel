@@ -10,7 +10,7 @@
 services:
   watchdog:
     container_name: '${CONTAINER_NAME}-watchdog'
-    image: '${WATCHDOG_IMAGE:-ghcr.io/codexdevelopment-it/dock-watchdog}:${WATCHDOG_VERSION:-0.2.0}'
+    image: '${WATCHDOG_IMAGE:-ghcr.io/codexdevelopment-it/dock-watchdog}:${WATCHDOG_VERSION:-0.3.0}'
     restart: '${RESTART_POLICY:-no}'
     security_opt: ['no-new-privileges:true']
     network_mode: host

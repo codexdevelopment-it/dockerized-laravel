@@ -205,6 +205,7 @@ func (u *updater) collect(ctx context.Context) api.Updates {
 			run(name+" packages", func() ([]api.Update, error) { return u.packageUpdates(ctx, c, local) })
 		}
 		if name == "app" && c.State.Running {
+			run("laravel", func() ([]api.Update, error) { return u.laravelUpdate(ctx, c) })
 			run("composer audit", func() ([]api.Update, error) { return u.composerAudit(ctx, c) })
 		}
 	}
@@ -394,6 +395,45 @@ func composerUpdate(pkg string, list []advisory) api.Update {
 		lines = append(lines, fmt.Sprintf("and %d more", n))
 	}
 	return api.Update{Kind: api.KindComposer, Severity: api.SevSecurity, Service: "app", Title: title, Detail: strings.Join(lines, "; ")}
+}
+
+// laravelUpdate looks for a newer laravel/framework of the same major version.
+func (u *updater) laravelUpdate(ctx context.Context, c containerInspect) ([]api.Update, error) {
+	out, errOut, code, err := u.s.docker.exec(ctx, c.ID, "laravel", "timeout", "120",
+		"composer", "show", "laravel/framework", "--locked", "--latest", "--minor-only", "--format=json", "--no-interaction", "--no-plugins")
+	if err != nil {
+		return nil, err
+	}
+	i := strings.Index(out, "{")
+	if i < 0 {
+		return nil, fmt.Errorf("exit %d: %s", code, lastLine(errOut))
+	}
+	return parseLaravel(out[i:], u.s.hasLaravelUpdate())
+}
+
+func parseLaravel(out string, canApply bool) ([]api.Update, error) {
+	var doc struct {
+		Versions []string
+		Latest   string
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Versions) == 0 || doc.Latest == "" {
+		return nil, nil
+	}
+	cur, latest := strings.TrimPrefix(doc.Versions[0], "v"), strings.TrimPrefix(doc.Latest, "v")
+	if !olderThan(cur, latest) {
+		return nil, nil
+	}
+	up := api.Update{Kind: api.KindLaravel, Severity: api.SevPatch, Service: "app", Title: "Laravel " + latest,
+		Current: cur, Available: latest, Detail: "Same major version. Pushed as a branch: merge it, then deploy"}
+	if canApply {
+		up.Apply = &api.JobRequest{Action: api.ActionLaravelUpdate}
+	} else {
+		up.Detail = "Same major version. The button needs dock 3.3.0 in the project: ./dock update"
+	}
+	return []api.Update{up}, nil
 }
 
 var dockVersionRe = regexp.MustCompile(`(?m)^VERSION="([^"]+)"`)

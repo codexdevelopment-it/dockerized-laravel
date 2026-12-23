@@ -79,6 +79,8 @@ tr.security, tr.patch { color: inherit; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .7rem 2rem; margin: 1rem 0; }
 .facts dt { color: var(--dim); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 summary { cursor: pointer; }
+.composer { margin-top: 2rem; }
+.composer h2 { display: inline; margin: 0 .6rem 0 0; }
 .packages { columns: 22rem; margin: .4rem 0; padding: 0; list-style: none; font-size: .92rem; }
 
 .console { position: sticky; bottom: 0; margin-top: 2rem; background: #0e1820; border: 1px solid var(--line); border-radius: 6px 6px 0 0; }

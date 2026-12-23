@@ -264,6 +264,21 @@ Conf libssl3t64 (3.5.1-1+deb13u1 Debian-Security:13/stable-security [amd64])
 	if u.Title != "a/b: 3 advisories, worst high" || u.Detail != "CVE-1 Y; Z; X" {
 		t.Errorf("%+v", u)
 	}
+	for _, c := range []struct {
+		in    string
+		apply bool
+		n     int
+	}{
+		{`{"name":"laravel/framework","versions":["v12.46.0"],"latest":"v12.78.0"}`, true, 1},
+		{`{"name":"laravel/framework","versions":["v12.46.0"],"latest":"v12.78.0"}`, false, 1},
+		{`{"name":"laravel/framework","versions":["v12.78.0"],"latest":"v12.78.0"}`, true, 0},
+		{`{"name":"laravel/framework","versions":["dev-master"],"latest":""}`, true, 0},
+	} {
+		got, err := parseLaravel(c.in, c.apply)
+		if err != nil || len(got) != c.n || (c.n > 0 && (got[0].Title != "Laravel 12.78.0" || (got[0].Apply != nil) != c.apply)) {
+			t.Errorf("laravel %s: %+v %v", c.in, got, err)
+		}
+	}
 	for _, c := range [][3]string{
 		{"php", "PHP 8.5.13 (fpm-fcgi) (built: ...)\nCopyright", "8.5.13"},
 		{"mariadb", "mariadbd  Ver 11.8.3-MariaDB-ubu2404 for debian-linux-gnu on x86_64", "11.8.3"},
@@ -339,6 +354,13 @@ func TestResolve(t *testing.T) {
 	}
 	if !slices.Contains(s.info().Capabilities, api.ActionComposerFix) {
 		t.Error("composer-fix missing from the capabilities")
+	}
+	if _, _, err := s.resolve(api.JobRequest{Action: "laravel-update"}); !errors.Is(err, errBadJob) {
+		t.Errorf("laravel-update accepted with an old dock: %v", err)
+	}
+	os.WriteFile(s.cfg.ProjectRoot+"/scripts/lib/composer-fix.sh", []byte("case x in\n--laravel) ;;\nesac\n"), 0o600)
+	if argv, root, err := s.resolve(api.JobRequest{Action: "laravel-update"}); err != nil || root || !slices.Equal(argv[len(argv)-3:], []string{"composer-fix", "--laravel", "-y"}) {
+		t.Errorf("laravel-update: %v %v %v", argv, root, err)
 	}
 	if _, _, err := s.resolve(api.JobRequest{Action: "host-reboot"}); err == nil {
 		t.Error("reboot without confirmation accepted")

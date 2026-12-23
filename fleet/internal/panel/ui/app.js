@@ -61,6 +61,7 @@ const short = (sha) => (sha || '').slice(0, 7);
 const ACTIONS = {
   deploy: { label: 'Deploy', text: 'Pull the latest commits of the branch, rebuild, migrate and restart.' },
   patch: { label: 'Patch', text: 'Pull newer builds of the images, upgrade the OS packages of the app image and restart what changed. The code is not updated.' },
+  'laravel-update': { label: 'Update Laravel', text: 'Update Laravel and the packages it needs, without new major versions, check that the image builds and push a new branch. The running app does not change: merge the branch, then deploy.' },
   'composer-fix': { label: 'Fix Composer', text: 'Update composer.lock to get rid of the vulnerable packages, check that the image builds and push a new branch. The running app and its branch do not change: test the new branch, merge it, then deploy.' },
   restart: { label: 'Restart', text: 'Recreate every container. The app is offline for a few seconds.' },
   'set-version': { label: 'Update', text: 'Save the new version in .env, patch and restart.' },
@@ -70,6 +71,7 @@ const ACTIONS = {
 const actionName = (j) => `${(ACTIONS[j.action] || {}).label || j.action}${j.key ? ` ${j.key.replace('_VERSION', '')} ${j.value}` : ''}`;
 
 const items = (s) => (s.snapshot.updates && s.snapshot.updates.items) || [];
+const isComposer = (u) => u.kind === 'composer';
 const isHostItem = (u) => u.kind === 'host' || u.kind === 'reboot';
 const containers = (s) => (s.snapshot.stack && s.snapshot.stack.containers) || [];
 const can = (s, action) => s.snapshot.online && !s.running_job && ((s.snapshot.info && s.snapshot.info.capabilities) || []).includes(action);
@@ -91,7 +93,7 @@ function worst(list) {
 }
 
 function badges(s) {
-  const list = items(s).filter((u) => !isHostItem(u));
+  const list = items(s).filter((u) => !isHostItem(u) && !isComposer(u));
   const count = (f) => list.filter(f).length;
   const out = [];
   const add = (n, cls, text) => { if (n) out.push(h('span', { class: `tag ${cls}` }, text)); };
@@ -102,12 +104,14 @@ function badges(s) {
   add(image, 'patch', `${image} outdated image${image > 1 ? 's' : ''}`);
   const other = count((u) => u.severity === 'patch' && u.kind !== 'image');
   add(other, 'patch', `${other} patch${other > 1 ? 'es' : ''}`);
+  const composer = items(s).filter(isComposer).length;
   if (!out.length && s.snapshot.updates) {
     const u = s.snapshot.updates;
     if (u.checked_at.startsWith('0001')) out.push(h('span', { class: 'dim' }, 'Checking'));
     else if ((u.errors || []).length) out.push(h('span', { class: 'dim' }, 'Check incomplete'));
     else out.push(h('span', { class: 'ok' }, 'Up to date'));
   }
+  add(composer, 'dim', `${composer} Composer`);
   return h('div', { class: 'tags' }, out);
 }
 
@@ -360,7 +364,7 @@ function fleetPage() {
         h('button', { type: 'button', class: 'main', onclick: addServer }, 'Add server'));
       return;
     }
-    const need = fleet.filter((s) => worst(items(s)) === 'security').length;
+    const need = fleet.filter((s) => worst(items(s).filter((u) => !isComposer(u))) === 'security').length;
     const n = fleet.filter((s) => picked.has(s.id) && can(s, 'patch')).length;
     main.replaceChildren(
       h('div', { class: 'bar' },
@@ -389,7 +393,7 @@ function dropletSection(key, list) {
         const info = s.snapshot.info || {};
         const [cls, text] = health(s);
         const d = info.last_deploy;
-        return h('tr', { class: `${s.snapshot.online ? '' : 'off'} ${worst(items(s).filter((u) => !isHostItem(u)))}` },
+        return h('tr', { class: `${s.snapshot.online ? '' : 'off'} ${worst(items(s).filter((u) => !isHostItem(u) && !isComposer(u)))}` },
           h('td', { class: 'pick' }, h('input', {
             type: 'checkbox', 'aria-label': `Select ${s.name}`, checked: picked.has(s.id), disabled: !can(s, 'patch'),
             onchange: (e) => { if (e.target.checked) picked.add(s.id); else picked.delete(s.id); refresh(); },
@@ -459,7 +463,9 @@ function appPage(id) {
   detailPage(() => fleet.find((s) => s.id === id), (s) => {
     const info = s.snapshot.info || {};
     const up = s.snapshot.updates;
-    const list = items(s).filter((u) => !isHostItem(u));
+    const list = items(s).filter((u) => !isHostItem(u) && !isComposer(u));
+    const composer = items(s).filter(isComposer);
+    const composerKey = `${s.id} composer`;
     const git = info.git || {};
     return [
       h('div', { class: 'bar' }, h('h1', {}, s.name),
@@ -478,10 +484,15 @@ function appPage(id) {
         fact('dock', info.dock_version), fact('Watchdog', info.watchdog_version && `${info.watchdog_version} at ${s.url.replace('http://', '')}`)),
       h('div', { class: 'bar' }, h('h2', {}, 'Updates'),
         up && h('span', { class: 'dim' }, up.refreshing ? 'Checking now' : ['Checked ', when(up.checked_at)]),
-        h('button', { type: 'button', disabled: !s.snapshot.online || (up && up.refreshing), onclick: () => recheck([s]) }, 'Check for updates'),
-        list.some((u) => u.kind === 'composer') && h('button', { type: 'button', disabled: !can(s, 'composer-fix'), title: s.snapshot.online && !(info.capabilities || []).includes('composer-fix') ? 'Needs dock 3.2.0 in the project: ./dock update' : null, onclick: () => run(s, { action: 'composer-fix' }) }, 'Fix Composer')),
+        h('button', { type: 'button', disabled: !s.snapshot.online || (up && up.refreshing), onclick: () => recheck([s]) }, 'Check for updates')),
       updatesTable(s, list),
       up && (up.errors || []).length > 0 && h('details', {}, h('summary', { class: 'patch' }, `${up.errors.length} check(s) failed`), h('ul', {}, up.errors.map((e) => h('li', {}, e)))),
+      composer.length > 0 && h('details', {
+        class: 'composer', open: opened.has(composerKey), ontoggle: (e) => { if (e.target.open) opened.add(composerKey); else opened.delete(composerKey); },
+      }, h('summary', {}, h('h2', {}, 'Composer audit'), h('span', { class: 'dim' }, `${composer.length} package${composer.length > 1 ? 's' : ''} with known vulnerabilities`)),
+      h('p', { class: 'dim' }, 'Fixing these can bring new major versions: test the app before you deploy them. ',
+        h('button', { type: 'button', disabled: !can(s, 'composer-fix'), title: s.snapshot.online && !(info.capabilities || []).includes('composer-fix') ? 'Needs dock 3.2.0 in the project: ./dock update' : null, onclick: () => run(s, { action: 'composer-fix' }) }, 'Fix Composer')),
+      updatesTable(s, composer)),
       h('h2', {}, 'Containers'),
       h('div', { class: 'scroll' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Service', 'State', 'Image', 'Built', 'Versions', ''].map((t) => h('th', { scope: 'col' }, t)))),
