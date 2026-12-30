@@ -135,6 +135,20 @@ func (u *updater) get(refresh bool) api.Updates {
 	return out
 }
 
+// versions lists the pending set-version updates as KEY=VERSION, one per key.
+func (u *updater) versions() []string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var out []string
+	for _, it := range u.last.Items {
+		if a := it.Apply; a != nil && a.Action == api.ActionSetVersion &&
+			!slices.ContainsFunc(out, func(s string) bool { return strings.HasPrefix(s, a.Key+"=") }) {
+			out = append(out, a.Key+"="+a.Value)
+		}
+	}
+	return out
+}
+
 // refresh also covers a check already in flight: it may have seen the state
 // from before the job that just finished.
 func (u *updater) refresh() {

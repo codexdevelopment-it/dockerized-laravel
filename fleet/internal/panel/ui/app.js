@@ -61,6 +61,7 @@ const short = (sha) => (sha || '').slice(0, 7);
 const ACTIONS = {
   deploy: { label: 'Deploy', text: 'Pull the latest commits of the branch, rebuild, migrate and restart.' },
   patch: { label: 'Patch', text: 'Pull newer builds of the images, upgrade the OS packages of the app image and restart what changed. The code is not updated.' },
+  update: { label: 'Update app', text: 'Newer image versions, newer builds of the images and OS packages, all in one go. The new images are built while the app stays online, then its containers are swapped. The build can take ten minutes on a small server. The code is not updated.' },
   'laravel-update': { label: 'Update Laravel', text: 'Update Laravel and the packages it needs, without new major versions, check that the image builds and push a new branch. The running app does not change: merge the branch, then deploy.' },
   'composer-fix': { label: 'Fix Composer', text: 'Update composer.lock to get rid of the vulnerable packages, check that the image builds and push a new branch. The running app and its branch do not change: test the new branch, merge it, then deploy.' },
   restart: { label: 'Restart', text: 'Recreate every container. The app is offline for a few seconds.' },
@@ -73,6 +74,20 @@ const ACTIONS = {
 const actionName = (j) => `${(ACTIONS[j.action] || {}).label || j.action}${j.key ? ` ${j.key.replace('_VERSION', '')} ${j.value}` : ''}`;
 
 const items = (s) => (s.snapshot.updates && s.snapshot.updates.items) || [];
+// What Update app takes care of.
+const inUpdate = (u) => u.apply && (u.apply.action === 'patch' || u.apply.action === 'set-version');
+const updateAction = (s) => (((s.snapshot.info && s.snapshot.info.capabilities) || []).includes('update') ? 'update' : 'patch');
+
+// "[3/9] Building image app:production" to what it means for the app.
+function progress(j) {
+  const m = /^\[(\d+)\/(\d+)\] (.+)$/.exec(j.step || '');
+  if (!m || j.action === 'restart') return '';
+  let effect = '';
+  if (/^Starting containers/.test(m[3])) effect = ' Swapping the containers now.';
+  else if (/^(Preparing (host|a copy)|Backing up|Pulling|Building|Looking|Updating|Pushing)/.test(m[3])) effect = ' The app stays online.';
+  return ` Step ${m[1]} of ${m[2]}: ${m[3]}.${effect}`;
+}
+
 const isComposer = (u) => u.kind === 'composer';
 const isHostItem = (u) => u.kind === 'host' || u.kind === 'reboot';
 const containers = (s) => (s.snapshot.stack && s.snapshot.stack.containers) || [];
@@ -222,12 +237,15 @@ const run = attempt(async (s, req) => {
   if (req.action === 'host-reboot') fields.push({ name: 'confirm', label: `Type ${info.hostname} to confirm`, pattern: escapeRe(info.hostname) });
   if (req.action === 'host-reboot-schedule') fields.push({ name: 'time', type: 'time', label: 'Reboot at (your time)', value: rebootTime() });
   if (req.action === 'host-upgrade' && can(s, 'host-reboot-schedule')) fields.push({ name: 'time', type: 'time', optional: true, label: 'If a reboot is needed, do it at (your time). Leave empty to not reboot', value: rebootTime() });
+  const pending = req.action === 'update' ? items(s).filter(inUpdate) : [];
+  const extra = pending.length ? [h('ul', {}, pending.map((u) => h('li', {}, [u.service, u.title, u.current && `(now ${u.current})`].filter(Boolean).join(' '))))] : [];
   const answer = await ask({
     title: `${actionName(req)} on ${on}`,
     text: a.text,
     confirm: actionName(req),
     danger: req.action === 'host-reboot',
     fields,
+    extra,
   });
   if (!answer) return;
   if (answer.time) {
@@ -244,11 +262,11 @@ const run = attempt(async (s, req) => {
 const patchPicked = attempt(async () => {
   const list = fleet.filter((s) => picked.has(s.id) && can(s, 'patch'));
   const names = h('p', {}, list.map((s) => s.name).join(', '));
-  if (!list.length || !(await ask({ title: `Patch ${list.length} app${list.length > 1 ? 's' : ''}`, text: ACTIONS.patch.text, extra: [names], confirm: 'Patch' }))) return;
-  const results = await Promise.allSettled(list.map((s) => call('POST', `/api/servers/${s.id}/jobs`, { action: 'patch' })));
+  if (!list.length || !(await ask({ title: `Update ${list.length} app${list.length > 1 ? 's' : ''}`, text: ACTIONS.update.text, extra: [names], confirm: 'Update' }))) return;
+  const results = await Promise.allSettled(list.map((s) => call('POST', `/api/servers/${s.id}/jobs`, { action: updateAction(s) })));
   results.forEach((r, i) => { if (r.status === 'rejected') toast(`${list[i].name}: ${r.reason.message}`, true); });
   const ok = results.filter((r) => r.status === 'fulfilled').length;
-  if (ok) toast(`Patch started on ${ok} app${ok > 1 ? 's' : ''}`);
+  if (ok) toast(`Update started on ${ok} app${ok > 1 ? 's' : ''}`);
   picked.clear();
   drawn = '';
   load();
@@ -392,7 +410,7 @@ function fleetPage() {
       h('div', { class: 'bar' },
         h('h1', {}, need ? `${need} of ${fleet.length} apps need security updates` : `${fleet.length} app${fleet.length > 1 ? 's' : ''}, no security updates pending`),
         h('button', { type: 'button', class: 'push', onclick: () => recheck(fleet) }, 'Check for updates'),
-        h('button', { type: 'button', class: 'main', disabled: !n, onclick: patchPicked }, n ? `Patch ${n} selected` : 'Patch selected')),
+        h('button', { type: 'button', class: 'main', disabled: !n, onclick: patchPicked }, n ? `Update ${n} selected` : 'Update selected')),
       ...groupByHost().map(([key, list]) => dropletSection(key, list)));
   };
   drawn = '';
@@ -428,7 +446,7 @@ function dropletSection(key, list) {
       })))));
 }
 
-function updatesTable(s, list) {
+function updatesTable(s, list, together) {
   if (!list.length) return h('p', { class: 'dim' }, 'Nothing to update.');
   return h('div', { class: 'scroll' }, h('table', {},
     h('thead', {}, h('tr', {}, ['Update', 'Where', 'From', 'To', ''].map((t) => h('th', { scope: 'col' }, t)))),
@@ -440,7 +458,7 @@ function updatesTable(s, list) {
         }, h('summary', {}, u.title), h('ul', { class: 'packages' }, u.packages.map((p) => h('li', { class: p.security ? 'security' : null }, `${p.name} ${p.available}`)))) : u.title,
         u.detail && h('div', { class: 'dim' }, u.detail)),
         h('td', {}, u.service || (isHostItem(u) ? 'host' : '')), h('td', {}, u.current), h('td', {}, u.available),
-        h('td', { class: 'num' }, u.apply && h('button', { type: 'button', disabled: !can(s, u.apply.action), onclick: () => run(s, u.apply) }, ACTIONS[u.apply.action].label)));
+        h('td', { class: 'num' }, together && inUpdate(u) ? h('span', { class: 'dim' }, 'In Update app') : u.apply && h('button', { type: 'button', disabled: !can(s, u.apply.action), onclick: () => run(s, u.apply) }, ACTIONS[u.apply.action].label)));
     }))));
 }
 
@@ -485,7 +503,10 @@ function appPage(id) {
   detailPage(() => fleet.find((s) => s.id === id), (s) => {
     const info = s.snapshot.info || {};
     const up = s.snapshot.updates;
-    const list = items(s).filter((u) => !isHostItem(u) && !isComposer(u));
+    const list = items(s).filter((u) => u.apply && !isComposer(u));
+    const later = items(s).filter((u) => !u.apply && !isComposer(u));
+    const laterKey = `${s.id} later`;
+    const main = updateAction(s);
     const composer = items(s).filter(isComposer);
     const composerKey = `${s.id} composer`;
     const git = info.git || {};
@@ -495,9 +516,9 @@ function appPage(id) {
         info.hostname && h('a', { href: `#/host/${encodeURIComponent(hostKey(s))}` }, info.hostname),
         h('button', { type: 'button', class: 'push', disabled: !can(s, 'restart'), onclick: () => run(s, { action: 'restart' }) }, 'Restart'),
         h('button', { type: 'button', disabled: !can(s, 'deploy'), onclick: () => run(s, { action: 'deploy' }) }, 'Deploy'),
-        h('button', { type: 'button', class: 'main', disabled: !can(s, 'patch'), onclick: () => run(s, { action: 'patch' }) }, 'Patch')),
+        h('button', { type: 'button', class: 'main', disabled: !can(s, main), onclick: () => run(s, { action: main }) }, ACTIONS[main].label)),
       offlineNotice(s),
-      s.running_job && h('p', { class: 'alert' }, `${actionName(s.running_job)} is running. `, h('button', { type: 'button', onclick: () => terminal.job(s, s.running_job) }, 'Follow log')),
+      s.running_job && h('p', { class: 'alert notice', role: 'status' }, `${actionName(s.running_job)} started `, when(s.running_job.started_at), `.${progress(s.running_job)} Other actions wait until it ends. `, h('button', { type: 'button', onclick: () => terminal.job(s, s.running_job) }, 'Follow log')),
       (s.snapshot.exposed || []).length > 0 && h('p', { class: 'alert security' }, `The watchdog answers on ${s.snapshot.exposed.join(', ')}: anyone on the internet can try its key. Check the firewall, then run ./dock watchdog rotate-key on the server.`),
       s.snapshot.online && !(info.capabilities || []).length && h('p', { class: 'alert' }, 'This host has no systemd: the panel can read its state but not run anything.'),
       h('dl', { class: 'facts' },
@@ -507,7 +528,11 @@ function appPage(id) {
       h('div', { class: 'bar' }, h('h2', {}, 'Updates'),
         up && h('span', { class: 'dim' }, up.refreshing ? 'Checking now' : ['Checked ', when(up.checked_at)]),
         h('button', { type: 'button', disabled: !s.snapshot.online || (up && up.refreshing), onclick: () => recheck([s]) }, 'Check for updates')),
-      updatesTable(s, list),
+      updatesTable(s, list, main === 'update'),
+      later.length > 0 && h('details', {
+        class: 'composer', open: opened.has(laterKey), ontoggle: (e) => { if (e.target.open) opened.add(laterKey); else opened.delete(laterKey); },
+      }, h('summary', {}, h('h2', {}, 'Nothing to do from here'), h('span', { class: 'dim' }, `${later.length} note${later.length > 1 ? 's' : ''}: new release lines, packages waiting for a new image`)),
+      updatesTable(s, later)),
       up && (up.errors || []).length > 0 && h('details', {}, h('summary', { class: 'patch' }, `${up.errors.length} check(s) failed`), h('ul', {}, up.errors.map((e) => h('li', {}, e)))),
       composer.length > 0 && h('details', {
         class: 'composer', open: opened.has(composerKey), ontoggle: (e) => { if (e.target.open) opened.add(composerKey); else opened.delete(composerKey); },

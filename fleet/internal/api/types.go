@@ -10,6 +10,8 @@ const (
 	ActionPatch      = "patch"
 	ActionRestart    = "restart"
 	ActionSetVersion = "set-version"
+	// ActionUpdate is patch plus every pending set-version, in one build.
+	ActionUpdate = "update"
 	// ActionComposerFix pushes a branch with a new composer.lock; the app stays.
 	ActionComposerFix = "composer-fix"
 	// ActionLaravelUpdate does the same for Laravel only, minor versions.
@@ -160,6 +162,8 @@ type Job struct {
 	ExitCode   *int       `json:"exit_code,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// Step in progress, from the log. Never stored by the watchdog.
+	Step string `json:"step,omitempty"`
 	// PID is only used by the direct (test) runner.
 	PID int `json:"pid,omitempty"`
 }

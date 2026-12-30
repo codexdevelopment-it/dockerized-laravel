@@ -297,7 +297,7 @@ shows the command to enable it; `AUTODEPLOY=false` in `.env` hides that hint.
 
 ```bash
 ./dock patch                              # newer builds of the images, OS packages upgraded, restart what changed
-./dock patch --set PHP_VERSION=8.5.14     # also move one image within its release line, saved in .env
+./dock patch --set PHP_VERSION=8.5.14     # also move one image within its release line, saved in .env (repeatable)
 ```
 
 `patch` doesn't pull the app's code. PHP extensions stay cached unless the PHP image itself changed. Jumps to

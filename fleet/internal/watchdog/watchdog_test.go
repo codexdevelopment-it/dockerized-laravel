@@ -370,6 +370,58 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestUpdateAll(t *testing.T) {
+	s := newTestServer(t, `VERSION="3.3.0"`)
+	args := func() ([]string, error) {
+		argv, root, err := s.resolve(api.JobRequest{Action: "update"})
+		if err != nil {
+			return nil, err
+		}
+		if i := slices.Index(argv, "patch"); i >= 0 && !root {
+			return argv[i:], nil
+		}
+		return argv, errors.New("not a patch")
+	}
+	set := func(k, v string) api.Update {
+		return api.Update{Apply: &api.JobRequest{Action: api.ActionSetVersion, Key: k, Value: v}}
+	}
+	if a, err := args(); err != nil || !slices.Equal(a, []string{"patch", "-y"}) {
+		t.Errorf("nothing pending: %v %v", a, err)
+	}
+	s.updates.last.Items = []api.Update{{Title: "note"}, {Apply: &api.JobRequest{Action: api.ActionPatch}}, set("PHP_VERSION", "8.5.14")}
+	if a, err := args(); err != nil || !slices.Equal(a, []string{"patch", "-y", "--set", "PHP_VERSION=8.5.14"}) {
+		t.Errorf("one: %v %v", a, err)
+	}
+	s.updates.last.Items = append(s.updates.last.Items, set("REDIS_VERSION", "8.2-alpine"), set("PHP_VERSION", "8.5.15"))
+	if _, err := args(); !errors.Is(err, errBadJob) {
+		t.Errorf("two with an old dock: %v", err)
+	}
+	os.WriteFile(filepath.Join(s.cfg.ProjectRoot, "dock"), []byte("VERSION=\"3.4.0\"\n"), 0o755)
+	if a, err := args(); err != nil || !slices.Equal(a, []string{"patch", "-y", "--set", "PHP_VERSION=8.5.14", "--set", "REDIS_VERSION=8.2-alpine"}) {
+		t.Errorf("two: %v %v", a, err)
+	}
+}
+
+func TestJobStep(t *testing.T) {
+	s := newTestServer(t, "")
+	if err := s.jobs.init(); err != nil {
+		t.Fatal(err)
+	}
+	j := api.Job{ID: "20260101-000000-abcdef", Status: api.JobRunning}
+	log := func(text string) { os.WriteFile(s.jobs.file(j.ID, ".log"), []byte(text), 0o600) }
+	if got := s.jobs.withStep(j).Step; got != "" {
+		t.Errorf("no log: %q", got)
+	}
+	log("▸ [1/9] Preparing host\nx\n✓ [1/9] Preparing host 0s\n▸ [3/9] Building image a:b\n" + strings.Repeat("noise ▸ [9/9] no\n", 5000))
+	if got := s.jobs.withStep(j).Step; got != "[3/9] Building image a:b" {
+		t.Errorf("step: %q", got)
+	}
+	j.Status = api.JobOK
+	if got := s.jobs.withStep(j).Step; got != "" {
+		t.Errorf("finished: %q", got)
+	}
+}
+
 func TestScheduledReboot(t *testing.T) {
 	s := newTestServer(t, "")
 	s.exec = hostActionsExec{directExec{}}

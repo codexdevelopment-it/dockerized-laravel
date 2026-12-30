@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	pollEvery  = 30 * time.Second
-	probeEvery = 10 * time.Minute
+	pollEvery   = 30 * time.Second
+	probeEvery  = 10 * time.Minute
+	followEvery = 4 * time.Second
 )
 
 // poller keeps the snapshots fresh. Watchdogs check for updates on their own
@@ -56,6 +57,51 @@ func (p *poller) run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// follow keeps the running jobs current between two polls: the UI shows their
+// step, and the result as soon as it is there.
+func (p *poller) follow(ctx context.Context) {
+	t := time.NewTicker(followEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		running, err := p.st.runningJobs()
+		if err != nil || len(running) == 0 {
+			continue
+		}
+		servers, err := p.st.servers()
+		if err != nil {
+			continue
+		}
+		var wg sync.WaitGroup
+		for _, s := range servers {
+			if j, ok := running[s.ID]; ok {
+				wg.Go(func() { p.followJob(ctx, s, j.ID) })
+			}
+		}
+		wg.Wait()
+	}
+}
+
+func (p *poller) followJob(ctx context.Context, s server, id string) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var j api.Job
+	// An error is expected while a job replaces the watchdog: poll reports it.
+	if p.cl.json(ctx, s, "GET", "/v1/jobs/"+id, nil, &j) != nil || j.ID != id {
+		return
+	}
+	if err := p.st.saveJobs(s.ID, j); err != nil {
+		log.Printf("follow %s: %v", s.Name, err)
+	}
+	if j.Status != api.JobRunning {
+		go p.poll(context.WithoutCancel(ctx), s)
 	}
 }
 

@@ -1,6 +1,7 @@
 package watchdog
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -80,6 +81,16 @@ func (s *Server) resolve(r api.JobRequest) (argv []string, root bool, err error)
 		return append(dock, "deploy", "-y"), false, nil
 	case api.ActionPatch:
 		return append(dock, "patch", "-y"), false, nil
+	case api.ActionUpdate:
+		argv = append(dock, "patch", "-y")
+		sets := s.updates.versions()
+		if len(sets) > 1 && olderThan(s.dockVersion(), "3.4.0") {
+			return bad("the project's dock is too old to update several images at once: ./dock update")
+		}
+		for _, v := range sets {
+			argv = append(argv, "--set", v)
+		}
+		return argv, false, nil
 	case api.ActionComposerFix:
 		if !s.hasComposerFix() {
 			return bad("the project's dock is too old: ./dock update")
@@ -202,6 +213,22 @@ func (js *jobStore) list() []api.Job {
 		}
 	}
 	return jobs
+}
+
+var stepRe = regexp.MustCompile(`(?m)^▸ (\[\d+/\d+\] .+)$`)
+
+// withStep adds what a running job is doing: the last step dock announced.
+func (js *jobStore) withStep(j api.Job) api.Job {
+	if j.Status == api.JobRunning {
+		b, _ := os.ReadFile(js.file(j.ID, ".log"))
+		if i := bytes.LastIndex(b, []byte("\n▸ ")); i >= 0 {
+			b = b[i+1:]
+		}
+		if m := stepRe.FindSubmatch(b); m != nil {
+			j.Step = string(m[1])
+		}
+	}
+	return j
 }
 
 func (js *jobStore) start(r api.JobRequest) (api.Job, error) {

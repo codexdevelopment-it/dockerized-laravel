@@ -86,8 +86,11 @@ func New(cfg Config) (*Panel, error) {
 	return p, nil
 }
 
-func (p *Panel) Run(ctx context.Context) { p.poll.run(ctx) }
-func (p *Panel) Close() error            { return p.st.db.Close() }
+func (p *Panel) Run(ctx context.Context) {
+	go p.poll.follow(ctx)
+	p.poll.run(ctx)
+}
+func (p *Panel) Close() error { return p.st.db.Close() }
 
 func randomToken(n int) string {
 	b := make([]byte, n)

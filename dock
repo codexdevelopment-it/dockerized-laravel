@@ -12,7 +12,7 @@
 # No `set -e`: it misfires inside functions used in AND-OR lists. Failures are
 # handled explicitly with `|| return 1`.
 
-VERSION="3.3.2"
+VERSION="3.4.0"
 DOCK_REPO="${DOCK_REPO:-Murkrow02/dockerized-laravel}"
 DOCK_BRANCH="${DOCK_BRANCH:-main}"
 
@@ -106,7 +106,7 @@ $(echo -e "${BOLD}OPERATIONS${NC}")
     deploy [-y] [--skip-pull] [--backup]   Pull, build, migrate, cache, reload
     autodeploy enable [--every N]  Cron: deploy new commits of BRANCH every N min (default 2)
     autodeploy disable|status|logs [-f]
-    patch [-y] [--set KEY=VERSION] Security updates: newer images, OS packages, rebuild
+    patch [-y] [--set KEY=VERSION]... Security updates: newer images, OS packages, rebuild
     composer-fix [-y] [--laravel]  Vulnerable Composer packages: new composer.lock on its own branch
     watchdog [status|info|rotate-key|logs]  Agent for the fleet panel (Tailscale only)
     doctor                         Diagnose configuration and runtime problems
@@ -190,7 +190,7 @@ dock autodeploy <command>
 EOF
         ;;
         patch) cat <<'EOF'
-dock patch [-y|--yes] [--set KEY=VERSION]
+dock patch [-y|--yes] [--set KEY=VERSION]...
     Security updates for staging/production, without pulling the app's code:
       1. pull newer builds of the service images (same tags)
       2. rebuild the app image on the current base image, with the Debian
@@ -200,6 +200,7 @@ dock patch [-y|--yes] [--set KEY=VERSION]
                         save it in .env, e.g. --set PHP_VERSION=8.5.14. Saved only
                         once the new images are there. Changing line (PHP 8 to 9,
                         PostgreSQL 18 to 19, MariaDB 11.8 to 12) is refused.
+                        Can be repeated to move several images at once.
     Later deploys keep the upgraded packages (date in .git/dock/patch-stamp).
 EOF
         ;;
@@ -1222,19 +1223,24 @@ patch_persist() {
     mkdir -p "$(dock_state_dir)" && echo "$DOCK_PATCH_STAMP" > "$(dock_state_dir)/patch-stamp"
     [[ -n "${DOCK_PATCH_SET:-}" ]] || return 0
     # cat, not sed -i: keeps the owner and mode of .env.
-    local env_file tmp
+    local env_file tmp set sets
     env_file="$(env_path)"
-    tmp="$(mktemp)" && cp "$env_file" "$tmp" \
-        && set_env_value "$tmp" "${DOCK_PATCH_SET%%=*}" "${DOCK_PATCH_SET#*=}" && cat "$tmp" > "$env_file" \
-        || print_warning "Can't save ${DOCK_PATCH_SET} in ${env_file}: set it by hand"
-    rm -f "$tmp"
+    read -r -a sets <<< "$DOCK_PATCH_SET"
+    for set in "${sets[@]}"; do
+        tmp="$(mktemp)" && cp "$env_file" "$tmp" \
+            && set_env_value "$tmp" "${set%%=*}" "${set#*=}" && cat "$tmp" > "$env_file" \
+            || print_warning "Can't save ${set} in ${env_file}: set it by hand"
+        rm -f "$tmp"
+    done
 }
 
 cmd_patch() {
-    local set=""
+    local set sets=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --set)     set="${2:-}"; [[ -n "$set" ]] || { print_error "--set needs KEY=VERSION"; return 1; }; shift ;;
+            --set)
+                [[ -n "${2:-}" ]] || { print_error "--set needs KEY=VERSION"; return 1; }
+                sets+=("$2"); shift ;;
             -h|--help) show_command_help patch; return 0 ;;
             *)         print_error "Unknown option for patch: $1"; return 1 ;;
         esac
@@ -1250,19 +1256,19 @@ cmd_patch() {
         return 1
     fi
     check_docker || return 1
-    if [[ -n "$set" ]]; then
+    for set in "${sets[@]+"${sets[@]}"}"; do
         patch_check_set "$set" || return 1
         export "${set%%=*}=${set#*=}"
-    fi
+    done
     acquire_lock "$(deploy_lock)" "deploy" || return 1
 
     print_header "Patch · ${APP_NAME:-$CONTAINER_NAME}"
     print_env_summary
     print_kv "Code" "$(git rev-parse --short HEAD 2>/dev/null) (not pulled)"
-    [[ -n "$set" ]] && print_kv "Version" "$set"
+    for set in "${sets[@]+"${sets[@]}"}"; do print_kv "Version" "$set"; done
     confirm "Update images and OS packages, then restart what changed?" || return 1
 
-    DOCK_PATCH=1 DOCK_PATCH_SET="$set"
+    DOCK_PATCH=1 DOCK_PATCH_SET="${sets[*]+"${sets[*]}"}"  # checked values: no spaces in them
     DOCK_PATCH_STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     export DOCK_PATCH_STAMP
     deploy_run false

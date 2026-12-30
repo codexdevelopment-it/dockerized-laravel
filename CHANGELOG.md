@@ -6,6 +6,9 @@
 
 - Caddy serves `index.html` of folders in `public/` (e.g. a Flutter build in `public/app`), which returned 404.
   `dock update` doesn't touch existing Caddyfiles: change the line to `try_files {path} {path}/index.html /index.php?{query}`.
+- Caddy: while a deploy replaces the app container, requests wait up to 45 seconds for the new one instead of failing with
+  502. Existing Caddyfiles need the `lb_try_duration`, `lb_try_interval` and `dial_timeout` lines in `php_fastcgi`, then
+  `docker restart <CONTAINER_NAME>-caddy`.
 - Port checks use `ss` before `lsof`: without root, `lsof` doesn't see ports held by other users' processes.
 - Container names no longer accept dots: Compose project names (`-p CONTAINER_NAME`) refuse them, so
   `./dock start` failed after a clean install.
@@ -36,6 +39,8 @@
   without it and says so. The key is equivalent to root on the server.
 - The fleet panel is an MCP server too (`/mcp`): AI agents can read the state of the apps and, with a token that allows
   it, run deploy, patch, restart, version changes and host upgrades. Tokens are created and revoked in **Agents**.
+- Fleet panel: **Update app** applies newer versions, image builds and OS packages in one build (`./dock patch` takes several
+  `--set`). The running job shows its step and whether the app is online; rows that need no action are collapsed.
 - Fleet panel: **Upgrade packages** can reboot the host afterwards, only if needed, at a chosen time (03:00 by default);
   **Schedule reboot** and **Cancel reboot** on the host page.
 - `./dock patch [--set KEY=VERSION]`: security updates without pulling code. Pulls newer builds of the service

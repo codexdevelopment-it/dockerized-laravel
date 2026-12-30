@@ -19,6 +19,11 @@
 
     php_fastcgi @onlyIndex app:9000 {
         index index.php
+        # While a deploy replaces the app container, requests wait for the new
+        # one instead of failing with 502.
+        lb_try_duration 45s
+        lb_try_interval 250ms
+        dial_timeout 1s
     }
 
     file_server

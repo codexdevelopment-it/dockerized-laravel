@@ -90,7 +90,13 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, s.host.snapshot(r.Context(), false))
 	})
 	v1.HandleFunc("GET /v1/logs/{service}", s.handleLogs)
-	v1.HandleFunc("GET /v1/jobs", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.jobs.list()) })
+	v1.HandleFunc("GET /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+		jobs := s.jobs.list()
+		for i := range jobs {
+			jobs[i] = s.jobs.withStep(jobs[i])
+		}
+		writeJSON(w, http.StatusOK, jobs)
+	})
 	v1.HandleFunc("POST /v1/jobs", s.handleStartJob)
 	v1.HandleFunc("GET /v1/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		j, err := s.jobs.get(r.PathValue("id"))
@@ -98,7 +104,7 @@ func (s *Server) Handler() http.Handler {
 			writeError(w, http.StatusNotFound, "no such job")
 			return
 		}
-		writeJSON(w, http.StatusOK, j)
+		writeJSON(w, http.StatusOK, s.jobs.withStep(j))
 	})
 	v1.HandleFunc("GET /v1/jobs/{id}/stream", s.handleJobStream)
 	// Reserved for phase 2 (remote shell, table browser).
@@ -121,7 +127,7 @@ func (s *Server) info() api.Info {
 		HostID: s.hostID(), Hostname: s.hostname(), Git: s.git(), Capabilities: []string{}, Time: time.Now().UTC(),
 	}
 	if s.exec.supported() == nil {
-		in.Capabilities = []string{api.ActionDeploy, api.ActionPatch, api.ActionRestart, api.ActionSetVersion}
+		in.Capabilities = []string{api.ActionDeploy, api.ActionPatch, api.ActionRestart, api.ActionSetVersion, api.ActionUpdate}
 		if s.hasComposerFix() {
 			in.Capabilities = append(in.Capabilities, api.ActionComposerFix)
 		}

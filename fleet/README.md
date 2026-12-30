@@ -76,8 +76,9 @@ Paste it in **Add server**. After `./dock watchdog rotate-key`, add the new stri
 | Action | On the host |
 |---|---|
 | Deploy | `./dock deploy -y` |
-| Patch | `./dock patch -y` |
-| Update (one image version) | `./dock patch -y --set KEY=VERSION`, same release line only |
+| Update app | `./dock patch -y` with a `--set KEY=VERSION` for every pending version, in one build. The app stays online while it builds |
+| Patch | `./dock patch -y` (panel with a watchdog older than 0.4.0) |
+| `set-version` (agents) | `./dock patch -y --set KEY=VERSION`, same release line only |
 | Update Laravel | `./dock composer-fix --laravel -y`: the same as below for Laravel and what it needs, no new major versions |
 | Fix Composer | `./dock composer-fix -y`: pushes a branch with a new `composer.lock`, the app stays as it is |
 | Restart | `./dock restart` |
@@ -88,7 +89,8 @@ Paste it in **Add server**. After `./dock watchdog rotate-key`, add the new stri
 Jobs are transient systemd units (`dock-job-<id>`) run as the owner of the checkout, or root for the host ones.
 They are not children of the watchdog, so they go on when a deploy replaces it. Log and result are in
 `.git/dock/watchdog/jobs/` (last 50). One job per project at a time; host actions also queue across the projects of a
-server. Without systemd the watchdog is read-only.
+server. Without systemd the watchdog is read-only. While a job runs, the panel shows its step and whether the app is
+still online.
 
 **Upgrade packages** asks for a reboot time, 03:00 at first and then the last one used: if the upgrade leaves the server
 waiting for a reboot, it is scheduled for then. The time is the browser's, converted for the server. The host page shows a
@@ -108,7 +110,7 @@ claude mcp add --transport http dock-fleet http://100.x.y.z:8090/mcp --header "A
 | `list_apps`, `get_app` | any | Health, versions, pending updates, host, last jobs |
 | `check_updates` | any | Look for updates again |
 | `get_job` | any | Status and end of the log, can wait up to 50 s |
-| `run_action` | with actions | `deploy`, `patch`, `restart`, `set-version`, `laravel-update`, `composer-fix`, `host-upgrade` |
+| `run_action` | with actions | `deploy`, `patch`, `restart`, `set-version`, `update`, `laravel-update`, `composer-fix`, `host-upgrade` |
 
 The agent never sees a watchdog key. Rebooting is left to people. Every action is in **Activity** with the token's name.
 A token reaches every server in the panel: prefer read-only ones, and keep the client's confirmation on for `run_action`.
@@ -120,7 +122,7 @@ Every 6 hours, or with **Check for updates**:
 
 - **Outdated image**: the tag now points to another digest. For the app image, whose base digest is unknown, its first
   layers are compared with those of the current base image.
-- **Newer version**: tags of the same release line get a button. Newer lines are listed without one, and never for
+- **Newer version**: tags of the same release line are part of **Update app**. Newer lines are listed apart, under **Nothing to do from here**, and never for
   databases and Meilisearch (data tied to the version).
 - **OS packages** in each container. Fixable for the app image (Patch); third-party images need an upstream rebuild.
   Alpine doesn't say which are security fixes.
