@@ -106,6 +106,8 @@ docker/
   (`jobs.go`); image to variable mapping is `imageRules` (`updates.go`). Keep them in sync with the compose files.
 - `.git/dock/patch-stamp` must reach every build (`DOCK_PATCH_STAMP`): without it a deploy after `dock patch`
   would reuse the cached, unpatched package layer.
+- `DOCK_PHP_CACHE` (`prepare_compose_env`) is only a `cache_from`: a miss must never fail a build. Its tags must match
+  `scripts/dev/php-cache-matrix.sh`, and `php-cache.yml` must pass the build args that `base` uses exactly as compose does.
 - Never pass secrets as `docker exec -e VAR=value` (shows in `ps`): set the variable on the docker
   command and pass `-e VAR`.
 

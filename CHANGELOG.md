@@ -9,6 +9,8 @@
 - Caddy: while a deploy replaces the app container, requests wait up to 45 seconds for the new one instead of failing with
   502. Existing Caddyfiles need the `lb_try_duration`, `lb_try_interval` and `dial_timeout` lines in `php_fastcgi`, then
   `docker restart <CONTAINER_NAME>-caddy`.
+- Compiled PHP extensions are downloaded instead of compiled when the toolkit has published them for the exact PHP release
+  (`ghcr.io/codexdevelopment-it/dock-php`, linux/amd64, newest release of PHP 8.2 to 8.5). Anything else compiles as before.
 - Port checks use `ss` before `lsof`: without root, `lsof` doesn't see ports held by other users' processes.
 - Container names no longer accept dots: Compose project names (`-p CONTAINER_NAME`) refuse them, so
   `./dock start` failed after a clean install.

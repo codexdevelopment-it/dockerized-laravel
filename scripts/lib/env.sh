@@ -145,10 +145,13 @@ prepare_compose_env() {
     if [[ "${SERVER:-artisan}" == "octane" ]]; then
         DOCK_WITH_FRANKENPHP=1 DOCK_IMAGE_SUFFIX="-octane"
         DOCK_PHP_BASE_IMAGE="dunglas/frankenphp:${FRANKENPHP_VERSION:-1.14.1}-php${PHP_VERSION:-8.5.13}-trixie"
+        DOCK_PHP_CACHE="${PHP_VERSION:-8.5.13}-frankenphp${FRANKENPHP_VERSION:-1.14.1}"
     else
         DOCK_WITH_FRANKENPHP=0 DOCK_IMAGE_SUFFIX=""
         DOCK_PHP_BASE_IMAGE="php:${PHP_VERSION:-8.5.13}-fpm-trixie"
+        DOCK_PHP_CACHE="${PHP_VERSION:-8.5.13}-fpm"
     fi
+    DOCK_PHP_CACHE="${PHP_CACHE_IMAGE:-ghcr.io/codexdevelopment-it/dock-php}:${DOCK_PHP_CACHE}"
 
     # "127.0.0.1:" prefix for the app's host port when APP_BIND is set (e.g.
     # behind a reverse proxy on the host); empty publishes on every interface.
@@ -159,7 +162,7 @@ prepare_compose_env() {
     DOCK_PATCH_STAMP="${DOCK_PATCH_STAMP:-$(cat "${PROJECT_ROOT}/.git/dock/patch-stamp" 2>/dev/null)}"
 
     export DOCK_ENV DB_DRIVER RESTART_POLICY USER_ID GROUP_ID DOCK_APP_BIND DOCK_PATCH_STAMP \
-        STORAGE_MOUNT_PATH DB_MOUNT_PATH DOCK_WITH_FRANKENPHP DOCK_IMAGE_SUFFIX DOCK_PHP_BASE_IMAGE
+        STORAGE_MOUNT_PATH DB_MOUNT_PATH DOCK_WITH_FRANKENPHP DOCK_IMAGE_SUFFIX DOCK_PHP_BASE_IMAGE DOCK_PHP_CACHE
     watchdog_prepare_env
 }
 

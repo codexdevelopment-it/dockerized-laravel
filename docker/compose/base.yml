@@ -15,6 +15,11 @@ services:
       # Build hooks + their files (docker/config/build), see the Dockerfile.
       additional_contexts:
         dock-build: ../config/build
+      # Compiled PHP extensions, published by the toolkit (php-cache.yml). Used
+      # only when it matches this Dockerfile and PHP image exactly; a miss, or no
+      # access to it, just compiles them here.
+      cache_from:
+        - 'type=registry,ref=${DOCK_PHP_CACHE:-ghcr.io/codexdevelopment-it/dock-php:8.5.13-fpm}'
       args:
         BUILD_ENV: '${DOCK_ENV:-local}'
         USER_ID: '${USER_ID:-1000}'

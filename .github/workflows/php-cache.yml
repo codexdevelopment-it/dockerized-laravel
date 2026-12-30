@@ -1,0 +1,63 @@
+# Compiles the PHP extensions of docker/Dockerfile (target `base`) for the current
+# PHP releases and publishes the layers as a build cache: servers then download
+# them instead of compiling for ten minutes (cache_from in docker/compose/base.yml).
+# The package must be public on GHCR (package settings, once after the first run).
+name: PHP build cache
+
+on:
+  push:
+    branches: [main]
+    paths: [docker/Dockerfile, .github/workflows/php-cache.yml]
+  schedule:
+    # New PHP releases and rebuilds of the official images. Nothing is compiled
+    # when they haven't changed.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: php-cache
+
+jobs:
+  versions:
+    if: github.repository_owner == 'codexdevelopment-it'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: scripts/dev/php-cache-matrix.sh >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.versions.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: base
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          build-args: |
+            PHP_VERSION=${{ matrix.php }}
+            PHP_BASE_IMAGE=${{ matrix.base }}
+          tags: ghcr.io/codexdevelopment-it/dock-php:${{ matrix.tag }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=registry,ref=ghcr.io/codexdevelopment-it/dock-php:${{ matrix.tag }}
+          cache-to: type=inline

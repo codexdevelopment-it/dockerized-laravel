@@ -173,6 +173,10 @@ web servers in `docker/config/{nginx,caddy,fpm}/`. Those files are yours to cust
 `<name>:<env>-octane`): the web server, the CLI and the workers run the same PHP with the same
 extensions. Other servers use `php:<PHP_VERSION>-fpm`; switching `SERVER` rebuilds automatically.
 
+On linux/amd64 the compiled extensions come from a published build cache (`ghcr.io/codexdevelopment-it/dock-php`) when it
+matches the PHP release and the shipped Dockerfile; otherwise they are compiled during the build. `PHP_CACHE_IMAGE` points
+to another repository.
+
 ## Databases
 
 | `DB_DRIVER` | Image | `.env` |
