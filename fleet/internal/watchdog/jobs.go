@@ -163,12 +163,19 @@ func (js *jobStore) save(j api.Job) error {
 	if err != nil {
 		return err
 	}
-	tmp := js.file(j.ID, ".json.tmp")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	// A name of its own: while a deploy replaces the watchdog, the old one and
+	// the new one can both save the end of the job.
+	f, err := os.CreateTemp(js.dir, j.ID+".json.*.tmp")
+	if err != nil {
 		return err
 	}
-	js.chown(tmp)
-	return os.Rename(tmp, js.file(j.ID, ".json"))
+	defer os.Remove(f.Name()) // nothing left to remove once renamed
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	js.chown(f.Name())
+	return os.Rename(f.Name(), js.file(j.ID, ".json"))
 }
 
 func (js *jobStore) get(id string) (api.Job, error) {
