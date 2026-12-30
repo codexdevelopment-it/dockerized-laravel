@@ -133,6 +133,9 @@ func (s *Server) info() api.Info {
 		}
 		if s.hasLaravelUpdate() {
 			in.Capabilities = append(in.Capabilities, api.ActionLaravelUpdate)
+			if s.hasLaravelMerge() {
+				in.Capabilities = append(in.Capabilities, api.CapLaravelMerge)
+			}
 		}
 		if s.exec.hostActions() {
 			in.Capabilities = append(in.Capabilities, api.ActionHostUpgrade, api.ActionHostReboot,
@@ -161,6 +164,10 @@ func (s *Server) hasComposerFix() bool {
 
 func (s *Server) hasLaravelUpdate() bool {
 	return strings.Contains(s.readProject("scripts/lib/composer-fix.sh"), "--laravel)")
+}
+
+func (s *Server) hasLaravelMerge() bool {
+	return strings.Contains(s.readProject("scripts/lib/composer-fix.sh"), "--merge)")
 }
 
 func (s *Server) dockVersion() string {

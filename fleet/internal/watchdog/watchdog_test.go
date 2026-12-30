@@ -370,6 +370,31 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestLaravelNext(t *testing.T) {
+	for _, c := range []struct {
+		merge          bool
+		merged, action string
+	}{
+		{false, "12.78.0", "laravel-update"}, {true, "", "laravel-update"}, {true, "12.46.0", "laravel-update"},
+		{true, "12.77.0", "laravel-update"}, {true, "junk", "laravel-update"}, {true, "12.78.0", "deploy"},
+	} {
+		up := api.Update{Current: "12.46.0", Available: "12.78.0", Apply: &api.JobRequest{Action: "laravel-update"}}
+		if laravelNext(&up, c.merge, c.merged); up.Apply.Action != c.action {
+			t.Errorf("%+v: %s", c, up.Apply.Action)
+		}
+	}
+	up := api.Update{Current: "12.46.0", Available: "12.78.0"}
+	if laravelNext(&up, true, "12.78.0"); up.Apply != nil {
+		t.Error("button added where there was none")
+	}
+	s := newTestServer(t, "")
+	os.MkdirAll(s.cfg.ProjectRoot+"/scripts/lib", 0o755)
+	os.WriteFile(s.cfg.ProjectRoot+"/scripts/lib/composer-fix.sh", []byte("case x in\n--laravel) ;;\n--merge) ;;\nesac\n"), 0o600)
+	if argv, root, err := s.resolve(api.JobRequest{Action: "laravel-update"}); err != nil || root || !slices.Equal(argv[len(argv)-4:], []string{"composer-fix", "--laravel", "-y", "--merge"}) {
+		t.Errorf("laravel-update: %v %v %v", argv, root, err)
+	}
+}
+
 func TestUpdateAll(t *testing.T) {
 	s := newTestServer(t, `VERSION="3.3.0"`)
 	args := func() ([]string, error) {

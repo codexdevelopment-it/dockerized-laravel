@@ -310,12 +310,16 @@ another release line (PHP 8 to 9, PostgreSQL 18 to 19, MariaDB 11.8 to 12) are r
 ```bash
 ./dock composer-fix                       # new composer.lock without known vulnerabilities, on its own branch
 ./dock composer-fix --laravel             # only Laravel and what it needs, no new major versions
+./dock composer-fix --laravel --merge     # the same, straight into BRANCH (what the fleet panel does)
 ```
 
 `composer-fix` copies `origin/BRANCH`, updates the vulnerable packages (everything `composer.json` allows, when they depend
 on each other), builds the image to check it and pushes `security/composer-<date>` with the list of changes. Nothing is
 deployed: try the branch in staging, merge it, then deploy. The server needs a token or deploy key that can push:
 limit it to this repository and protect `BRANCH`, so that the server can't change what it deploys.
+
+`--merge` needs the opposite: the server's token must be allowed to push to `BRANCH`. The push is never forced; if origin
+refuses it, the new branch is pushed as usual. Nothing goes online until the next deploy.
 
 With several servers, the **fleet panel** shows versions and pending updates of every stack and runs
 deploy, patch, restart and host upgrades from the browser. It is in [`fleet/`](fleet/README.md) and is not copied

@@ -53,7 +53,8 @@
   app and `BRANCH` don't change. Also **Fix Composer** in the fleet panel and an action for agents. Needs write access to
   the repository from the server. The panel lists one row per vulnerable package, in a section of its own.
 - `./dock composer-fix --laravel`, **Update Laravel** in the panel: only `laravel/framework` and the packages it needs,
-  refused when it would bring a new major version. Same branch-and-merge flow.
+  refused when it would bring a new major version. With `--merge`, which the panel uses, it goes straight into `BRANCH`
+  (never forced, a new branch if origin refuses it) and the panel then offers **Deploy**.
 - `./dock autodeploy`: continuous deployment from the host's cron. Every `AUTODEPLOY_INTERVAL` minutes
   (default 2) it fetches `origin/BRANCH` and runs `./dock deploy -y` when there are new commits.
   `enable [--every N]` checks that git can fetch without a terminal (no ssh-agent, as under cron) and

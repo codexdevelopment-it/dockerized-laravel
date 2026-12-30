@@ -97,7 +97,8 @@ docker/
   100.64.0.0/10, checked in both `watchdog.sh` and Go (`CheckBind`); never add `ports:`. The API has a closed
   list of actions (`resolve` in `jobs.go`), no free-form commands; jobs run through `systemd-run` so they survive the
   watchdog being recreated. `watchdog_ensure` never fails the command, and `build_compose_args` never writes.
-- `composer-fix` works in a git worktree in `.git/dock/composer-fix`, never in the checkout, and never pushes to `BRANCH`.
+- `composer-fix` works in a git worktree in `.git/dock/composer-fix`, never in the checkout, and pushes to `BRANCH`
+  only with `--laravel --merge`, never forced. Other Composer updates always go to their own branch.
   Composer runs with `--no-scripts --no-plugins` and without `.env`; the test build uses another `CONTAINER_NAME`,
   so it can't replace the image in use.
 - MCP (`fleet/internal/panel/mcp.go`): agents use panel tokens, never watchdog keys; read-only tokens get a server

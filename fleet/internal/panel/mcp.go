@@ -88,7 +88,7 @@ func (p *Panel) mcpServer(actions bool) http.Handler {
 deploy: pull the branch, rebuild, migrate, restart. patch: newer image builds and OS packages, same code.
 restart: recreate the containers. set-version: move an image to another version of the same release line, with the key and value of an update's "apply".
 update: patch plus every pending set-version, in one build: the usual way to apply security updates.
-laravel-update: same as composer-fix, but only Laravel and what it needs, within its major version.
+laravel-update: update Laravel and what it needs, within its major version, check that the image builds and merge it into the branch of the app (a new branch when the project has a dock older than 3.5.0, or origin refuses the push). Online with the next deploy.
 composer-fix: update composer.lock to fix vulnerable packages and push it to a new branch, for a person to test and merge; the running app and its branch don't change. The log ends with the branch and the merge request link.
 host-upgrade: apt upgrade on the host, which can restart every app on it.`),
 			appID, mcp.WithString("action", mcp.Required(), mcp.Enum(agentActions...)),

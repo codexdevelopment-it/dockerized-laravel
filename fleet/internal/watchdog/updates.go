@@ -422,7 +422,25 @@ func (u *updater) laravelUpdate(ctx context.Context, c containerInspect) ([]api.
 	if i < 0 {
 		return nil, fmt.Errorf("exit %d: %s", code, lastLine(errOut))
 	}
-	return parseLaravel(out[i:], u.s.hasLaravelUpdate())
+	ups, err := parseLaravel(out[i:], u.s.hasLaravelUpdate())
+	merge, merged := u.s.hasLaravelMerge(), u.s.readProject(".git/dock/laravel-merged")
+	for i := range ups {
+		laravelNext(&ups[i], merge, merged)
+	}
+	return ups, err
+}
+
+// laravelNext: with a dock that merges, what is left to do. merged is the
+// version on the branch, written by dock.
+func laravelNext(up *api.Update, merge bool, merged string) {
+	switch {
+	case up.Apply == nil || !merge:
+	case merged != "" && olderThan(up.Current, merged) && !olderThan(merged, up.Available):
+		up.Detail = "Already merged into the branch: deploy to put it online"
+		up.Apply = &api.JobRequest{Action: api.ActionDeploy}
+	default:
+		up.Detail = "Same major version. Merged into the branch once the image builds, online with the next deploy"
+	}
 }
 
 func parseLaravel(out string, canApply bool) ([]api.Update, error) {

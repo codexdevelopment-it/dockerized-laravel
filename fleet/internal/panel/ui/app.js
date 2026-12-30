@@ -84,9 +84,14 @@ function progress(j) {
   if (!m || j.action === 'restart') return '';
   let effect = '';
   if (/^Starting containers/.test(m[3])) effect = ' Swapping the containers now.';
-  else if (/^(Preparing (host|a copy)|Backing up|Pulling|Building|Looking|Updating|Pushing)/.test(m[3])) effect = ' The app stays online.';
+  else if (/^(Preparing (host|a copy)|Backing up|Pulling|Building|Looking|Updating|Pushing|Merging)/.test(m[3])) effect = ' The app stays online.';
   return ` Step ${m[1]} of ${m[2]}: ${m[3]}.${effect}`;
 }
+
+// What an action does; a project with an older dock only pushes a branch.
+const actionText = (s, action) => (action === 'laravel-update' && ((s.snapshot.info && s.snapshot.info.capabilities) || []).includes('laravel-merge')
+  ? 'Update Laravel and the packages it needs, without new major versions, check that the image builds and merge it into the branch of the app. The app itself is not tested. It goes online when you press Deploy, or by itself if autodeploy is on.'
+  : ACTIONS[action].text);
 
 const isComposer = (u) => u.kind === 'composer';
 const isHostItem = (u) => u.kind === 'host' || u.kind === 'reboot';
@@ -241,7 +246,7 @@ const run = attempt(async (s, req) => {
   const extra = pending.length ? [h('ul', {}, pending.map((u) => h('li', {}, [u.service, u.title, u.current && `(now ${u.current})`].filter(Boolean).join(' '))))] : [];
   const answer = await ask({
     title: `${actionName(req)} on ${on}`,
-    text: a.text,
+    text: actionText(s, req.action),
     confirm: actionName(req),
     danger: req.action === 'host-reboot',
     fields,

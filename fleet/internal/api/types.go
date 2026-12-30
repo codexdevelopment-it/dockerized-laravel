@@ -16,8 +16,10 @@ const (
 	ActionComposerFix = "composer-fix"
 	// ActionLaravelUpdate does the same for Laravel only, minor versions.
 	ActionLaravelUpdate = "laravel-update"
-	ActionHostUpgrade   = "host-upgrade"
-	ActionHostReboot    = "host-reboot"
+	// CapLaravelMerge is a capability: laravel-update merges into the branch.
+	CapLaravelMerge   = "laravel-merge"
+	ActionHostUpgrade = "host-upgrade"
+	ActionHostReboot  = "host-reboot"
 	// Reboot later, at JobRequest.At, and take that back.
 	ActionHostRebootSchedule = "host-reboot-schedule"
 	ActionHostRebootCancel   = "host-reboot-cancel"

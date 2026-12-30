@@ -3,6 +3,7 @@
 # ./dock composer-fix: update composer.lock to get rid of the packages with known
 # vulnerabilities, check that the image builds, push the result to a new branch.
 # --laravel: only laravel/framework and what it needs, never a new major version.
+# --laravel --merge: pushed to BRANCH instead, fast-forward only.
 #
 # The running app and the checkout are never touched: everything happens in a
 # git worktree of origin/BRANCH under .git/dock/. composer.json doesn't change,
@@ -159,6 +160,12 @@ _cfix_update() {
     step_note "${_CFIX_AFTER} vulnerable package(s) left"
 }
 
+# Version of Laravel on origin/BRANCH: until the next deploy the app runs an
+# older one, and the panel offers Deploy instead of the same update.
+_cfix_laravel_merged() {
+    echo "$_CFIX_TO" > "$(dock_state_dir)/laravel-merged" || print_warning "Can't write $(dock_state_dir)/laravel-merged"
+}
+
 # Laravel and its dependencies, changing as little as possible.
 _cfix_update_laravel() {
     local dir versions f args
@@ -172,6 +179,7 @@ _cfix_update_laravel() {
         || { echo "This update needs more than a minor version: do it in the project"; return 1; }
     _CFIX_FROM="${versions% *}" _CFIX_TO="${versions#* }"
     if [[ "$_CFIX_FROM" == "$_CFIX_TO" ]]; then
+        _cfix_laravel_merged
         step_note "Laravel ${_CFIX_FROM}, nothing newer"
         return 0
     fi
@@ -197,8 +205,10 @@ _cfix_build() (
     exit $rc
 )
 
+# _cfix_push <branch> [base]: with a base, straight to it. Never forced: when it
+# moved during the build, or is protected, the new branch is pushed instead.
 _cfix_push() {
-    local branch="$1" dir id=() title="Update Composer packages with known vulnerabilities"
+    local branch="$1" base="${2:-}" dir id=() title="Update Composer packages with known vulnerabilities"
     [[ -n "$_CFIX_TO" ]] && title="Update Laravel to ${_CFIX_TO}"
     dir="$(composer_fix_dir)"
     git config user.email >/dev/null || id=(-c user.name=dock -c user.email=dock@localhost)
@@ -207,6 +217,15 @@ _cfix_push() {
     # Hooks of the project are made for developers' machines.
     git -C "$dir" -c core.hooksPath=/dev/null "${id[@]+"${id[@]}"}" commit -q -F "${dir}.message" -- composer.lock || return 1
     _CFIX_COMMIT="$(git -C "$dir" rev-parse --short HEAD)"
+    if [[ -n "$base" ]]; then
+        if git -C "$dir" -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/${base}"; then
+            _CFIX_MERGED=true
+            _cfix_laravel_merged
+            step_note "${base} is now ${_CFIX_COMMIT}"
+            return 0
+        fi
+        print_warning "origin refused the push to ${base} (protected, or changed meanwhile): pushing ${branch} instead"
+    fi
     # GitLab and GitHub answer with the link that opens the merge request.
     git -C "$dir" -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/${branch}" > "${dir}.push" 2>&1
     local rc=$?
@@ -218,13 +237,20 @@ _cfix_push() {
 # -----------------------------------------------------------------------------
 
 cmd_composer_fix() {
-    local base branch started rc laravel=false what="Update composer.lock"
-    case "${1:-}" in
-        "") ;;
-        --laravel) laravel=true what="Update Laravel within its major version" ;;
-        -h|--help) show_command_help composer-fix; return 0 ;;
-        *) print_error "Unknown option for composer-fix: $1"; return 1 ;;
-    esac
+    local base branch started rc laravel=false merge=false what="Update composer.lock"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --laravel) laravel=true what="Update Laravel within its major version" ;;
+            --merge)   merge=true ;;
+            -h|--help) show_command_help composer-fix; return 0 ;;
+            *) print_error "Unknown option for composer-fix: $1"; return 1 ;;
+        esac
+        shift
+    done
+    if [[ "$merge" == "true" && "$laravel" != "true" ]]; then
+        print_error "--merge works only with --laravel: other updates need a test before they reach the branch"
+        return 1
+    fi
     cd "$PROJECT_ROOT" || return 1
     if [[ ! -d .git ]]; then
         print_error "${PROJECT_ROOT} is not a git checkout"
@@ -244,16 +270,26 @@ cmd_composer_fix() {
 
     base="${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}"
     branch="security/$([[ "$laravel" == "true" ]] && echo laravel || echo composer)-$(date -u +%Y-%m-%d-%H%M%S)"
+    if [[ "$merge" == "true" && "$base" == "HEAD" ]]; then
+        print_error "The checkout is not on a branch: set BRANCH in .env"
+        return 1
+    fi
     print_header "Composer fix · ${APP_NAME:-$CONTAINER_NAME}"
     print_kv "From" "origin/${base}"
-    print_kv "New branch" "$branch"
-    print_info "The running app and ${base} are not changed"
-    confirm "${what} and push it to the new branch?" || return 1
+    if [[ "$merge" == "true" ]]; then
+        print_kv "Merge into" "$base"
+        print_info "The running app is not changed until the next deploy"
+        confirm "${what} and push it to ${base}?" || return 1
+    else
+        print_kv "New branch" "$branch"
+        print_info "The running app and ${base} are not changed"
+        confirm "${what} and push it to the new branch?" || return 1
+    fi
 
     started="$(date +%s)"
     export GIT_TERMINAL_PROMPT=0
     steps_begin 5
-    _cfix_steps "$base" "$branch" "$laravel"
+    _cfix_steps "$base" "$branch" "$laravel" "$merge"
     rc=$?
     ui_cursor_show
     if [[ $rc -eq 0 && -z "$_CFIX_COMMIT" && "$laravel" == "true" ]]; then
@@ -262,17 +298,23 @@ cmd_composer_fix() {
         print_success "No known vulnerabilities in composer.lock: nothing to do"
     elif [[ $rc -eq 0 ]]; then
         _is_quiet || { print_nl; cat "$(composer_fix_dir).report"; }
-        print_done_box "Branch pushed" $(( $(date +%s) - started )) ok "Branch|${branch} (${_CFIX_COMMIT})" \
-            "Vulnerable|${_CFIX_BEFORE} packages before, ${_CFIX_AFTER} after" \
-            "Next|open a merge request into ${base}, try it in staging, merge, deploy"
-        [[ -n "$_CFIX_LINK" ]] && print_msg "  ${_CFIX_LINK}"
+        if [[ "$_CFIX_MERGED" == "true" ]]; then
+            print_done_box "Merged into ${base}" $(( $(date +%s) - started )) ok "Laravel|${_CFIX_FROM} to ${_CFIX_TO} (${_CFIX_COMMIT})" \
+                "Vulnerable|${_CFIX_BEFORE} packages before, ${_CFIX_AFTER} after" \
+                "Next|./dock deploy puts it online"
+        else
+            print_done_box "Branch pushed" $(( $(date +%s) - started )) ok "Branch|${branch} (${_CFIX_COMMIT})" \
+                "Vulnerable|${_CFIX_BEFORE} packages before, ${_CFIX_AFTER} after" \
+                "Next|open a merge request into ${base}, try it in staging, merge, deploy"
+            [[ -n "$_CFIX_LINK" ]] && print_msg "  ${_CFIX_LINK}"
+        fi
     fi
     _cfix_cleanup
     return $rc
 }
 
 _cfix_steps() {
-    _CFIX_BEFORE="" _CFIX_AFTER="" _CFIX_COMMIT="" _CFIX_LINK="" _CFIX_FROM="" _CFIX_TO=""
+    _CFIX_BEFORE="" _CFIX_AFTER="" _CFIX_COMMIT="" _CFIX_LINK="" _CFIX_FROM="" _CFIX_TO="" _CFIX_MERGED=""
     ui_cursor_hide
     run_step "Preparing a copy of origin/$1, checking write access" _cfix_prepare "$1" "$2" || return 1
     run_step "Looking for known vulnerabilities" _cfix_check || return 1
@@ -284,5 +326,9 @@ _cfix_steps() {
         run_step "Updating composer.lock" _cfix_update || return 1
     fi
     run_step "Building the app image with it (not started)" _cfix_build || return 1
-    run_step "Pushing $2" _cfix_push "$2"
+    if [[ "$4" == "true" ]]; then
+        run_step "Merging into $1" _cfix_push "$2" "$1"
+    else
+        run_step "Pushing $2" _cfix_push "$2"
+    fi
 }

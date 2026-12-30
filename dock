@@ -12,7 +12,7 @@
 # No `set -e`: it misfires inside functions used in AND-OR lists. Failures are
 # handled explicitly with `|| return 1`.
 
-VERSION="3.4.1"
+VERSION="3.5.0"
 DOCK_REPO="${DOCK_REPO:-Murkrow02/dockerized-laravel}"
 DOCK_BRANCH="${DOCK_BRANCH:-main}"
 
@@ -107,7 +107,7 @@ $(echo -e "${BOLD}OPERATIONS${NC}")
     autodeploy enable [--every N]  Cron: deploy new commits of BRANCH every N min (default 2)
     autodeploy disable|status|logs [-f]
     patch [-y] [--set KEY=VERSION]... Security updates: newer images, OS packages, rebuild
-    composer-fix [-y] [--laravel]  Vulnerable Composer packages: new composer.lock on its own branch
+    composer-fix [-y] [--laravel [--merge]]  Vulnerable Composer packages: new composer.lock on its own branch
     watchdog [status|info|rotate-key|logs]  Agent for the fleet panel (Tailscale only)
     doctor                         Diagnose configuration and runtime problems
     update [--check]               Update dock, scripts and compose files from upstream
@@ -205,7 +205,7 @@ dock patch [-y|--yes] [--set KEY=VERSION]...
 EOF
         ;;
         composer-fix) cat <<'EOF'
-dock composer-fix [-y|--yes] [--laravel]
+dock composer-fix [-y|--yes] [--laravel [--merge]]
     Updates composer.lock to fix packages with known vulnerabilities and pushes it
     to a new branch, security/composer-<date>. Staging/production only. The running
     app, the checkout and BRANCH are not changed:
@@ -217,8 +217,12 @@ dock composer-fix [-y|--yes] [--laravel]
       5. commit composer.lock only, push, print the link for the merge request
     --laravel   Only laravel/framework and the packages it needs, never a new major
                 version: a small change. Branch security/laravel-<date>.
-    Try the branch in staging before merging it: a successful build is not a test.
-    Needs a token or deploy key with write access; protect BRANCH from pushes.
+    --merge     With --laravel: push to BRANCH itself, never forced, instead of a new
+                branch. If origin refuses it, the new branch is pushed as above.
+                Nothing goes online until a deploy (autodeploy does it by itself).
+    A successful build is not a test: try a branch in staging before merging it.
+    Needs a token or deploy key with write access. Protect BRANCH from pushes,
+    unless you use --merge.
 EOF
         ;;
         watchdog) cat <<'EOF'

@@ -79,7 +79,7 @@ Paste it in **Add server**. After `./dock watchdog rotate-key`, add the new stri
 | Update app | `./dock patch -y` with a `--set KEY=VERSION` for every pending version, in one build. The app stays online while it builds |
 | Patch | `./dock patch -y` (panel with a watchdog older than 0.4.0) |
 | `set-version` (agents) | `./dock patch -y --set KEY=VERSION`, same release line only |
-| Update Laravel | `./dock composer-fix --laravel -y`: the same as below for Laravel and what it needs, no new major versions |
+| Update Laravel | `./dock composer-fix --laravel --merge -y`: Laravel and what it needs, no new major versions, merged into `BRANCH` once the image builds. The row then offers **Deploy** |
 | Fix Composer | `./dock composer-fix -y`: pushes a branch with a new `composer.lock`, the app stays as it is |
 | Restart | `./dock restart` |
 | Upgrade packages | `apt-get update && apt-get upgrade` as root, edited config files kept |

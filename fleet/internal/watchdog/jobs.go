@@ -100,7 +100,11 @@ func (s *Server) resolve(r api.JobRequest) (argv []string, root bool, err error)
 		if !s.hasLaravelUpdate() {
 			return bad("the project's dock is too old: ./dock update")
 		}
-		return append(dock, "composer-fix", "--laravel", "-y"), false, nil
+		argv = append(dock, "composer-fix", "--laravel", "-y")
+		if s.hasLaravelMerge() {
+			argv = append(argv, "--merge")
+		}
+		return argv, false, nil
 	case api.ActionRestart:
 		return append(dock, "restart"), false, nil
 	case api.ActionSetVersion:
